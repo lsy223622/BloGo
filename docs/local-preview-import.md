@@ -1,22 +1,48 @@
-# 本地博文试用
+# 本地博文试用导入
 
-使用 Python 3.11+ 与 Git，将 Markdown 工作区导入仓库已忽略的 `output/`，不修改原仓库：
+如果你想把现有的 Markdown 笔记或旧博客目录快速导入 BloGo 预览效果，又**不想改动原仓库里的任何文件**，可以使用仓库内置的导入脚本 [scripts/import-preview.py](../scripts/import-preview.py)。
+
+导入产物全部生成在已经被 `.gitignore` 忽略的 `output/` 目录下，不会污染示例内容，也不会影响版本控制。
+
+## 环境要求与快速上手
+
+需要本机已安装 **Python 3.11+** 与 **Git**，然后在仓库根目录执行：
 
 ```powershell
-python scripts/import-preview.py --source 'C:/path/to/Blogs' --older 'C:/path/to/older/Blog' --attachments 'C:/path/to/pics'
+python scripts/import-preview.py --source "C:/path/to/Blogs" --older "C:/path/to/older/Blog" --attachments "C:/path/to/pics"
 go run ./cmd/blog dev --config output/personal-preview/config.yaml --output site --listen 127.0.0.1:25646
 ```
 
-`--older` 和 `--attachments` 可省略；`--output` 默认为 `output/personal-preview`。导入使用当前文件，包括未提交修改。较旧副本只比较相同文件、忽略大小写及文件名中的更新日期差异；不同版本保留主要来源，未匹配的旧文件列入说明供核对，不静默合并。
+### 参数说明
 
-结果包含独立 content（含site.yaml）、static、config.yaml、逐篇 `import-map.json` 和 `IMPORT.md`。ID 根据源文件名确定，正文修改不会改变 ID。映射记录源文件与正文摘要、输出 URL、日期依据和转换记录；试用输入、个人文章与构建结果都不提交为开源示例。
+| 参数 | 是否必填 | 默认值 | 说明 |
+| --- | --- | --- | --- |
+| `--source` | 必填 | — | 主 Markdown 笔记/博客目录（会包含当前工作区未提交的改动，原文件只读） |
+| `--older` | 可选 | — | 较旧的一份备份目录，用于与主目录做比对（忽略大小写及文件名中的更新日期差异，不静默覆盖） |
+| `--attachments` | 可选 | — | 本地图片/附件候选目录，会在导入报告中盘点路径 |
+| `--output` | 可选 | `output/personal-preview` | 试用站点输出目录 |
 
-正文明确写明首次发布日期时采用该日期；其他文章的 Git 首次记录仅作试用近似值，无法查到时留空，不使用文件 mtime 或发行版本表格日期。不确定公开性的文章为 Draft，只有 dev 可见。友链为无日期独立页面，空“关于”跳过。分类标签是本地整理，不宣称为旧站原始元数据。
+## 导入规则与生成产物
 
-旧 `[TOC]` 标记保留，相邻空目录标题在代码围栏之外移除，由渲染器根据标记生成真实目录。两条已知旧分类链接映射到本地分类；其他正文、原生 HTML 和外链图片保留。附件只盘点，不下载远程图片；有未解析本地资源时构建会按正常资源检查失败，需核对原路径后再处理。
+执行完毕后，`output/personal-preview/` 下会生成可直接启动预览的完整目录：
 
-导入前检查源目录、Markdown 清单和 UTF-8，错误输入保留上次试用数据。重复导入只更新映射记录中的生成文章，不覆盖不认识的目录。修改项目主题资源后重新执行导入，将 static 副本刷新；模板直接引用项目模板，dev 会检测变化。生成配置只提供回环预览所需路径。
+- 独立的 `content/`（含自动生成的 `site.yaml`）、`static/` 副本与回环预览 `config.yaml`
+- `import-map.json`：记录每篇源文件的原始 SHA-256、生成的稳定 ID、输出 URL、日期依据与转换日志
+- `IMPORT.md`：可读性更好的汇总核对表格
 
-```powershell
-python -m unittest discover -s scripts -p test_import_preview.py
+转换行为说明：
+
+- **发布日期与状态**：仅当正文中明确写明了首次发布日期时标记为 `public`；其余文章若有 Git 首次提交记录则取为近似日期并置为 `draft`，查不到日期则留空（不使用文件 `mtime`）。`友链.md` 导入为无日期独立页面，空 `关于.md` 自动跳过。
+- **目录与正文保留**：保留原 `[TOC]` 标记并清理相邻的空目录标题，保留原生 HTML 与外链图片。如果正文引用了缺失的本地资源，后续构建会按 BloGo 正常校验规则报错，方便你逐一核对路径。
+- **增量安全重跑**：导入前会校验源目录与 UTF-8 编码，发现错误输入会保留上一次成功生成的试用数据；重复导入只更新映射中的文章和 `static/` 资源副本，不会覆盖你自己额外放进去的目录。
+
+> [!TIP]
+> 如果你调整了项目 `templates/` 或 `static/` 下的主题样式，重新执行一次导入命令即可把最新的 `static/` 同步到试用目录（`config.yaml` 中模板直接指向仓库的 `templates/`，`dev` 会实时感应）。
+
+## 脚本单元测试
+
+修改或检查导入逻辑时，可以运行对应的 Python 单元测试：
+
+```sh
+python -m unittest discover -s scripts -p 'test_*.py'
 ```

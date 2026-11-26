@@ -1,65 +1,101 @@
-# 默认主题
+# 默认主题与局部导航
 
-页面结构参考作者使用的 Jasmine 2.5.5 修订版：桌面为窄导航、阅读区和信息栏，采用 1 / 8 / 3 的比例；移动端为单列。Go 模板和主题样式在本仓库实现，参考来源为 [Jasmine](https://github.com/liaocp666/Jasmine)（Kent Liao，GPLv3）。未复制其 PHP、字体或打包 CSS。
+BloGo 默认主题的设计参考了 [Jasmine 2.5.5](https://github.com/liaocp666/Jasmine)（Kent Liao，GPLv3）的三栏阅读布局，并由本仓库用 Go HTML 模板与原生 CSS/JS 从零实现（未复用其 PHP、字体或打包样式）。
 
-`templates/` 的 `.html` / `.tmpl` 文件定义 `page` 模板。普通元数据始终交给 `html/template` 转义；只有已处理的 Markdown 或作者 HTML 正文进入可信 HTML 插入点。Standalone 不套主题模板，保留原文；Unlisted Standalone 必须在 head 内自行声明 robots noindex。
+核心原则是**内容优先、渐进增强**：
 
-站点名称、副标题和每页条数分别在 `content/site.yaml` 的 `title`、`subtitle`、`page_size` 配置。内容 `extra.cover` 是封面资源 URL；`extra.links` 是友链列表，每项包含 `name`、`url`、`image`、`description`。这些值仍为普通模板数据，不执行表达式。
+- **桌面端**采用 `1 / 8 / 3` 的三栏结构：左侧固定导航栏、中间独立滚动阅读区、右侧信息栏。
+- **移动端**自动收起为单列，顶部展示导航与站点标题，正文与右侧信息栏自然顺序排列；当窗口高度不超过 `440px`（如横屏手机）时自动切为整页滚动，把尽可能多的视野留给文章。
+- **零 JS 可用**：即使访客完全关闭 JavaScript，所有页面正文、目录、导航链接、代码高亮与公式源码依然完整可读。
 
-友链按列表顺序显示，每项四个字段分别是名称、目标网址、头像和介绍。直接编辑对应页面的 Front Matter，例如：
+## 站点视觉与栏目定制
+
+大部分品牌与栏目展示都可以直接在 `content/site.yaml` 与文章 Front Matter 中完成，无需改动模板文件。
+
+### Logo 与 Favicon
+
+- **`logo`**：默认 `/images/logo.svg`。模板将其作为 CSS `mask-image` 遮罩渲染，保持原图比例并自动跟随当前主题强调色。
+- **`favicon`**：默认 `/images/favicon.svg`，直接作为站点图标输出。
+- 你自己的图标文件请放进 `content/assets/`（例如 `content/assets/brand/logo.svg`），在 `content/site.yaml` 中填写 `/media/brand/logo.svg` 即可。
+
+### 分类与独立页面导航
+
+- 左侧导航在“首页”与“标签”之间直接列出所有**存在 `public` 文章**的已配置分类。
+- “关于”与“友链”入口仅在对应独立页面设为 `status: public` 时自动出现。
+- 首页与 `/updates/` 页面会自动隐藏右侧栏里重复的“最近更新”模块；`/tags/` 索引页会自动隐藏右侧栏的重复标签云。
+
+### 站长名片（`profile`）
+
+在 `content/site.yaml` 中配置 `profile` 后，右侧栏标签下方会按列表顺序展示“关于站长”：
+
+```yaml
+profile:
+  - type: github
+    label: GitHub
+    url: https://github.com/example
+  - type: email
+    label: hello@example.com
+  - type: cc
+    label: CC BY-NC-SA 4.0
+    url: https://creativecommons.org/licenses/by-nc-sa/4.0/
+```
+
+- 支持的 `type`：`qq`、`email`、`github`、`website`、`cc`（图标内置于 `static/images/profile.svg`，跟随正文颜色）。
+- `url` 可省略；省略时显示为纯文字。
+- `email` 类型只需填写 `label` 邮箱地址：构建时会自动进行编码混淆（不生成 `mailto:`），页面加载后由本地 JS 还原为可选中复制的普通文字，用来防备简单的正则抓取脚本。
+
+### 文章封面与友链卡片
+
+- **文章封面（`extra.cover`）**：在文章 Front Matter 中设置 `extra.cover: /media/cover.jpg`，文章列表条目右侧会显示缩略封面图。
+- **友链卡片（`extra.links`）**：通常写在 `content/pages/links.md` 的 Front Matter 中，主题会按列表顺序渲染两列卡片：
 
 ```yaml
 extra:
   links:
-    - name: Go 项目与语言文档
-      url: https://go.dev/
-      image: /images/go.svg
-      description: Go 编程语言
+    - name: 朋友的博客
+      url: https://example.com/
+      image: /images/avatar-default.svg
+      description: 一句话介绍这个网站。
 ```
 
-`content/site.yaml` 的 `profile` 控制标签下面的“关于站长”信息，按列表顺序显示。每项包含 `type`、`label` 和可选的 `url`；支持的图标类型为 `qq`、`email`、`github`、`website`、`cc`。不填写 `url` 时显示普通文字。图标保存在本地 `static/images/profile.svg`，使用当前主题的文字颜色。
+如果外部头像图加载失败，前端会自动回退到内置默认头像 `/images/avatar-default.svg`。
 
-`email` 项仅填写 `label` 中的邮箱地址。生成时混淆地址，浏览器通过本地 JavaScript 还原成可选中、复制的普通文字。混淆用于减少简单采集脚本直接提取地址，不能阻止模拟浏览器的采集。
+## 交互与浏览体验
 
-```yaml
-profile:
-    - type: email
-      label: hello@example.com
-    - type: cc
-      label: CC BY-NC-SA 4.0
-      url: https://creativecommons.org/licenses/by-nc-sa/4.0/
-```
+- **三态主题切换**：支持 `系统 -> 浅色 -> 深色` 循环切换并保存到 `localStorage`（存储受限时依然可临时切换）。系统模式下会实时响应操作系统的浅/深色切换；代码块、Mermaid 图表与系统图标也会同步切换。
+- **原生灯箱预览**：正文中未包裹在超链接里的图片，点击后通过原生 `<dialog>` 弹出居中大图预览（带约 240ms 的平滑缩放与遮罩过渡），点击遮罩、关闭按钮或按 `Escape` 可退出并把焦点还回原图。
+- **代码块工具栏**：所有非 Mermaid 代码块右上角均提供自动换行切换与一键复制按钮，支持鼠标悬停、键盘焦点及触屏短时提示（约 1.2 秒后自动淡出）。
+- **宽表格兼容**：正文表格保留合理的最小列宽，在手机窄屏下支持表格容器内部横向滚动，长链接自动断行。
 
-导航Logo使用site.yaml指定的SVG作为遮罩，保持原图比例，填充跟随主题强调色；favicon使用配置指定的文件。默认包使用通用B字标记，个人图标放content/assets。首页与标签之间直接列出已配置且有公开文章的分类，点击进入对应文章列表。导航显示当前栏目，“关于”和“友链”只列出对应的 Public 页面，移动端链接组可换行。右栏标签随信息栏滚动，“全部标签”通往标签索引。标签索引收起重复的侧栏标签，首页及更新列表收起侧栏最近更新。RSS 和构建署名位于信息栏末尾，移动端随信息栏排在正文之后。
+## Swup 无刷新局部导航
 
-表格单元格保留可读的最小列宽，窄屏在表格内部横向滚动；长 URL 可在单元格内换行，避免原生 HTML 表格被压成逐字排列。
+站内切换使用自托管的 Swup 4.10.0 与 Scroll Plugin 4.0.0，默认只替换 `#main` 阅读区，保持左侧导航、站点标题栏与右侧信息栏稳定不动，并由 `BloGoPage.init/destroy` 统一接管局部资源初始化与清理。
 
-渲染回归复用仓库中的 Public、无日期独立页面和 Unlisted Standalone 样例。正文、标题转义、HTML 片段、noindex 和 tokenizer 插入位置在 `internal/render` 测试。
+出现以下任意情况时，会自动退回为常规的浏览器整页跳转，保证功能绝对可靠：
 
-主题资源位于 `static/assets/`，使用系统字体链、CSS 变量、回环本地预览与原生 `<dialog>` 灯箱。正文图片以 240ms 缓动在原位置和居中大图之间缩放，网页遮罩同步渐暗、渐亮；关闭按钮、遮罩和 Escape 使用同一关闭过程，减少动态效果时直接切换。深浅色选择可保存到本地存储；存储不可用时仍可切换。代码使用 Chroma 的 GitHub / GitHub Dark 配色，公式由 `static/vendor/katex-0.19.0/` 的自托管 KaTeX 增强。打开含公式的页面时才加载样式和脚本，同一次 Swup 浏览会复用已加载资源。JavaScript 关闭或资源加载失败时保留公式源码。KaTeX 的 MIT 许可保留在该目录的 LICENSE，JS 的 SHA-256 为 `103a53763cc033bba8d175bf3f0ba597c3505c9b6747dd3f2c7bc2a6bfcc8ae7`。
+- 目标页面正文包含作者自定义的 `<script>` 标签，或属于独立完整 HTML（`layout: standalone`）。
+- 新旧页面的运行时静态资源（`theme.css` / `theme.js` / `navigation.js` 等构建哈希）版本不一致（例如网站刚发布新版本）。
+- 点击了带 `data-no-swup` 的链接、外链、图片/PDF 等非 HTML 附件，或者网络/脚本发生异常。
 
-主题按钮依次选择系统、浅色、深色；系统模式会跟随操作系统变化。系统图标沿左下至右上的分隔线组合太阳左上半与月亮右下半。按钮支持悬停和键盘焦点提示；触屏在点击后淡入提示，保持约 1.2 秒后淡出，再次点击重新计时，复制结果按同样规则展示。桌面导航、站点标题与信息栏保持位置，阅读区独立滚动；手机导航和同一行的站点名称、副标题位于内容区上方，正文与信息栏一起滚动。视口高度不超过 440 像素时，导航与正文采用整页滚动，把更多屏幕空间留给正文。纵向滚动条隐藏，鼠标滚轮、触摸和键盘滚动保持可用。
+每次通过 Swup 切换页面时，除了更新正文外，还会自动同步：
 
-Mermaid 的浏览器包和 MIT 许可位于 `static/vendor/mermaid-12.2.0/`，只在包含 Mermaid 围栏的页面加载；使用官方 npm 包中的独立构建，无 CDN 运行时依赖。
+- 页面 `<title>`、`description`、`canonical`、`robots`、Open Graph 标签和结构化数据；
+- 导航栏 `aria-current="location"` 状态与历史滚动位置（桌面/移动端/短屏分别记忆）；
+- 统计身份与防重放标记（使用来源页面的主机名作为内部来路，避免迟到的旧脚本错误记入新页面）。
 
-站内导航使用自托管 Swup 4.10.0 与 Scroll Plugin 4.0.0，只替换 `#main`；导航、站点标题区、信息栏与主题控件保留原 DOM。正文淡入淡出为 140ms，减少动态效果时直接替换。地址、标题、canonical、Open Graph、description、robots 与当前栏目同步更新，滚动插件保存桌面阅读区、手机内容区和短屏页面的历史位置。点击当前页导航、logo 或站名时，对相应滚动容器执行平滑回顶，减少动态效果时直接定位。完整 HTML 仍是每个 URL 的直接访问与刷新入口。
-
-`theme.js` 的页面增强通过 `BloGoPage.init/destroy` 管理代码块、公式、图表、灯箱与阅读量；相同正文节点只初始化一次，离开时收起提示和灯箱。Mermaid 加载失败时保留源码，其他增强独立工作。`navigation.js` 在替换前取消尚未可见页面的统计，替换后按新页面的统计开关发送一次浏览事件；只提取上一页 URL 的主机名。每次访问带独立标记，延迟到达的旧统计脚本不计入新访问。热门列表保留在信息栏中，不重复添加。
-
-作者正文包含脚本的页面、Standalone、附件、外部链接和显式 `data-no-swup` 链接沿用正常导航；请求或页面增强失败、替换容器缺失、运行时资源版本变化时回到正常页面加载。Swup 未加载或 JavaScript 关闭时仍可浏览。Swup 及滚动插件的版本目录保留各自 MIT 许可；实现依据 [Swup 生命周期](https://swup.js.org/hooks/) 和 [滚动容器说明](https://swup.js.org/plugins/scroll-plugin/)。
-
-2026-10-23 本地 Edge/Playwright 核对首页、文章、分类、标签、归档和友链，共 1440/390 像素 × 浅色/深色的 24 组页面：无横向溢出，友链头像为 48×48，长名称换行。公式及代码高亮加载成功，灯箱可以打开并按 Escape 关闭。关闭 JavaScript 后正文、导航和公式源码仍可读。浅色辅助文字对比度为 4.67:1，强调色为 5.08:1；暗色代码残留浅色 token 的问题先复现后修正。截图保存在本地 `output/playwright/`。
-
-构建时复制普通静态文件，并为构建器管理的 `theme.css`、`theme.js`、`navigation.js`、`stats.js`（存在时）及生成的 `highlight.css` 压缩和生成内容哈希文件名。原始静态路径仍可供作者显式引用。KaTeX 使用带版本目录，CSS 所引用的字体目录结构保持不变。CSS 本地资源通过 tokenizer 检查存在性；页面引用在完整构建阶段校验。
-
-作者 HTML 片段、Standalone、内联脚本与样式不参与压缩或路径字符串替换。静态输入仅接受常用图片、CSS/JS、字体、媒体、PDF、JSON/XML/TXT 及 LICENSE 文件；符号链接、特殊文件和静态 HTML 不进入附件输出，HTML 页面由内容模型统一建立身份。
-
-普通模板的 HTML 外壳在执行模板之前压缩，识别 Go 模板分隔符并保留文档结构；不注册嵌入式 JS/CSS 压缩器。作者正文在此后插入，因此正文和内联脚本/样式不被外壳压缩改写。
+> [!NOTE]
+> 所有第三方前端依赖（Swup、KaTeX 0.19.0、Mermaid 12.2.0、Tabler Icons）均自托管在 `static/vendor/` 目录并附带完整开源许可证，**运行时没有任何外部 CDN 请求**。
 
 ## 自动页面元数据
 
-首页HTML/OG标题取site.yaml的title，简介取subtitle。文章使用自身标题和已有摘要；分类、标签标题带栏目上下文，并优先使用已配置描述。总页数大于1时，包括第一页，列表标题右侧显示弱化小字“第N / M页”，窄屏可换行；HTML title和OG标题另含当前页码，canonical指向当前页，底部翻页导航保持不变。
+BloGo 会直接根据 `content/site.yaml` 与每篇内容自身的元数据自动生成 SEO 与社交分享信息，不需要作者逐篇重复配置：
 
-普通模板的公开文章在初始head输出BlogPosting JSON-LD，使用实际标题、规范URL、发布日期和已有摘要。只有明确更新日期时提供dateModified，有extra.cover时提供绝对图片地址，不编造作者或拿Logo充当配图。JSON经安全编码后插入，作者文本中的`</script>`不能提前闭合标签。Standalone仍由作者控制。
+- **标题与描述**：首页使用 `site.yaml` 的 `title` 与 `subtitle`；文章页复用文章 `title` 与 `summary`；分类/标签页带入栏目上下文与配置的 `description`。
+- **分页页码标识**：列表总页数大于 1 时（从第 1 页起），列表标题旁会显示“第 N / M 页”，`<title>`、`og:title` 同步包含页码，`canonical` 指向当前分页 URL。
+- **JSON-LD 结构化数据**：普通模板的 `public` 文章会在 `<head>` 输出安全编码后的 `BlogPosting` JSON-LD（包含标题、规范 URL、发布时间；仅在显式提供 `updated` 时输出 `dateModified`，仅在设置 `extra.cover` 时输出绝对图片地址，不编造作者或拿 Logo 充当配图）。Swup 切回列表页时会自动移除上一篇文章的结构化数据节点。
 
-Swup同时替换title、canonical、OG/description和标有data-blogo-schema的结构化数据；从文章切到列表会移除上一篇BlogPosting。没有新增逐篇SEO配置字段。
+## 模板、静态资源与自定义
+
+- **`templates/`**：目录下的 `.html` / `.tmpl` 文件定义 `page` 模板。所有元数据都经过 Go `html/template` 上下文自动转义；只有渲染后的 Markdown 正文或作者 HTML 会填入可信 HTML 槽位。模板外壳会在启动构建前预先压缩结构，再填入正文，因此作者正文中穿插的内联脚本与样式不会被误改写。
+- **`static/`**：映射站点根路径（例如 `static/images/go.svg` 对应 `/images/go.svg`）。构建时会自动压缩受管的 `theme.css`、`theme.js`、`navigation.js`、`stats.js` 以及生成的 `highlight.css`，并生成带 16 位内容哈希的文件名（如 `/assets/theme.<hash>.css`），服务端会自动下发 `Cache-Control: public, max-age=31536000, immutable`。
+- **允许的静态文件类型**：支持常见网页与媒体格式（`.css`、`.js`、`.json`、`.xml`、`.txt`、`.svg`、`.png`、`.jpg`、`.jpeg`、`.webp`、`.gif`、`.avif`、`.ico`、`.woff`、`.woff2`、`.ttf`、`.otf`、`.pdf`、`.webm`、`.mp4`、`.mp3`、`.ogg`）以及无扩展名的 `LICENSE` 文件。符号链接、特殊文件以及静态 `.html` 均禁止放入静态资源目录（HTML 页面请统一放在 `content/pages/`）。

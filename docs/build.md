@@ -1,15 +1,59 @@
-# 构建与快照
+# 构建、快照与原子发布
 
-输入由config.yaml、content/site.yaml、posts/pages、assets、templates及static组成。扫描以稳定相对路径、文件字节、程序摘要和预览选项计算SHA-256指纹；不依赖文件mtime。运行data和输出不进入输入扫描。
+BloGo 的核心设计原则之一是「**构建与服务彻底分离**」：所有 Markdown 解析、模板渲染、压缩和链接检查都在构建期一次性完成，访客请求到来时直接读取磁盘上的静态产物。
 
-每次构建先创建私有快照，复核扫描指纹，再仅从快照解析和渲染。扫描后输入改变会使这次构建失败；快照完成后的编辑在下一轮发现。未知类型、特殊文件、符号链接和资源冲突明确失败。缺失图片、样式、脚本、Logo和favicon会失败；内容链接缺失默认警告，strict_links=true时失败。外部链接不下载、不发网络校验请求。
+## 一次构建会做什么
 
-`blog build --output output/site`生成独立的public和meta。public是页面、静态资源、RSS、Sitemap和robots。meta包含Manifest、指纹和重定向数据。每份HTML都有对应页面身份。生产输出排除Draft，dev保留Draft但禁用其统计。
+```mermaid
+flowchart LR
+    A[扫描输入并计算 SHA-256 指纹] --> B[复制到临时私有快照并复核指纹]
+    B --> C[解析 YAML、Markdown 与模板渲染]
+    C --> D[校验产物、资源与站内链接]
+    D -->|Linux serve / publish| E[移入 releases 并原子替换 current 符号链接]
+    D -->|Windows / Linux dev| F[生成全新预览目录并热切换 HTTP 快照]
+    D -->|blog build| G[校验后替换目标 output 目录]
+```
 
-独立build先在同级临时目录生成完整版本，校验成功后替换；已有非空输出必须为可识别的BloGo构建。失败保留旧输出，成功不遗留已删除文章。
+### 1. 输入源与内容指纹
 
-Linux serve/publish在staging完成构建及复核，移到releases后通过临时链接和原子rename切换current；相关目录必须在同一文件系统。serve在HTTP切换到新快照后清理旧版本，始终保留当前版本。路径与发布锁防止输入被输出覆盖及竞争发布。
+参与扫描和构建的输入包括六部分：
 
-Windows dev每次构建使用新的唯一目录，成功后切换HTTP快照，再清理旧目录，避免重命名正在提供页面的目录。浏览器修订号检查仅存在于dev；作者Standalone无法安全插入脚本时保持原文，手动刷新。
+- 运行配置 `config.yaml`
+- 站点配置 `content/site.yaml`
+- 文章与页面 `content/posts/`、`content/pages/`
+- 用户附件 `content/assets/`
+- 模板 `templates/` 与静态资源 `static/`
 
-启用统计的页面要求自托管stats.js存在。全局关闭统计时不注入采集脚本、隐藏读数并禁用公开JSON/采集端点。普通页面请求只读取构建文件，不执行Markdown、模板或统计SQL。
+扫描器会按**稳定相对路径、文件字节内容、程序自身摘要以及是否为预览模式**计算 SHA-256 指纹，**不依赖文件修改时间（mtime）**。运行期生成的 `data/` 与输出目录完全不参与输入扫描。
+
+### 2. 一致性快照防篡改
+
+准备构建时，BloGo 先把全部输入复制到临时私有快照并再次核对指纹：
+
+- 如果你在扫描和快照之间刚好修改或保存了文件，本次构建会安全中止，等下一轮扫描再用完整的新文件构建，避免产出半新半旧的混合页面。
+- 如果输入目录里混入了符号链接、特殊文件（如 FIFO/设备文件）、不支持的文件扩展名，或者 `content/assets/` 与 `static/` 发生路径冲突，构建会立即失败并给出具体路径。
+
+### 3. 资源与链接校验
+
+- **本地资源缺失必失败**：正文中引用的本地图片（`/media/...`、`/images/...`）、封面 `extra.cover`、CSS `url(...)` 引用、站点 Logo/Favicon 以及启用统计时的 `stats.js` 只要有任何一项找不到文件，整批构建都会直接失败。
+- **站内页面链接检查**：正文指向站内其他文章或页面的链接默认会记录构建警告；如果你在 `config.yaml` 中设置了 `build.strict_links: true`，缺失的站内页面链接也会直接阻断发布。
+- **不探测外链**：外部 `http(s)://` 链接不会被下载，也不会在构建期发起网络探测，确保离线和内网环境也能快速、稳定地构建。
+
+## 失败自动保留策略
+
+无论是首次启动后的自动重编，还是手工执行构建：
+
+- **已有在线版本时**：只要新内容、配置或资源有错误，BloGo 会丢弃本次临时产物，**原封不动保留上一次成功发布的页面继续提供服务**，并在日志里输出诊断信息，后续按 `build.scan_interval` 继续重试修复。
+- **首次启动无历史版本时**：如果初始配置或内容就无法通过校验，`serve` 会明确报错退出，不会带着残缺站点上线。
+- **独立 `blog build`**：先在目标父目录下的临时目录完成完整构建和校验，再替换输出目录；如果目标目录已存在且非空，必须先能识别为合法的 BloGo 构建输出，否则拒绝覆盖，防止误删无关文件。
+
+## 不同模式下的发布行为
+
+| 模式 | 发布与切换方式 | 历史版本清理 | 草稿与统计 |
+| --- | --- | --- | --- |
+| **Linux `serve` / `publish`** | 在 `data/staging/` 构建并复核 -> 移入 `data/releases/build-...` -> 同级临时符号链接原子 `rename` 覆盖 `data/current` | 按 `build.keep_releases`（默认 3，含当前在线版本）在 HTTP 切换到新快照后再清理旧版本 | 不包含 `draft`；完整启用生产统计 |
+| **`dev`（Windows / Linux）** | 每次重建生成全新的唯一目录（默认在 `data/dev/previews/` 下），避免 Windows 因文件/目录占用导致 `rename` 拒绝访问 | HTTP 切换到新目录后再安全清理旧预览目录 | 包含 `draft` 并注入 `/__blogo/dev.js` 自动刷新（能安全注入的独立 HTML 除外）；草稿禁用统计采集 |
+| **`blog build --output <dir>`** | 输出干净的 `public/`（HTML、静态资源、RSS、Sitemap、`robots.txt`）与 `meta/`（Manifest、指纹、重定向表） | 仅保留最新一次输出 | 不包含 `draft`；不包含开发刷新脚本 |
+
+> [!IMPORTANT]
+> Linux 正式发布依赖同文件系统内的原子重命名与符号链接切换，因此 `data/staging/`、`data/releases/` 与 `data/current` 必须位于同一块文件系统下（使用默认的 `paths.data: data` 即满足该条件）。

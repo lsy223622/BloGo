@@ -1,34 +1,111 @@
+<div align="center">
+
+<img src="static/images/logo.svg" alt="BloGo Logo" width="76" height="76">
+
 # BloGo
 
-一个用 Go 预先生成完整 HTML 的单作者博客。下载发行包、解压并启动即可阅读和写作，不需要安装 Go、Node、Python 或数据库服务器。
+**一个用 Go 写成的极简自托管静态博客 —— 一个程序、一个端口、解压即用。**
 
-## 开始使用
+[![Release](https://img.shields.io/github/v/release/lsy223622/BloGo?style=flat-square&color=2563eb)](https://github.com/lsy223622/BloGo/releases)
+[![Go](https://img.shields.io/badge/Go-1.27.3+-00ADD8?style=flat-square&logo=go&logoColor=white)](go.mod)
+[![License](https://img.shields.io/badge/License-GPL--3.0-blue?style=flat-square)](LICENSE)
+[![Platform](https://img.shields.io/badge/Platform-Linux%20%7C%20Windows%20Preview-lightgrey?style=flat-square)](https://github.com/lsy223622/BloGo/releases)
 
-- Linux amd64/arm64：选择对应 `.tar.gz`，解压后执行 `./blog serve`。
-- Windows amd64：选择 `-preview.zip`，解压后执行 `.\blog.exe dev`。
+[核心特性](#核心特性) · [快速开始](#快速开始) · [Linux 生产部署](#linux-生产部署) · [文档索引](#文档索引) · [从源码开发](#从源码开发)
 
-Linux 首次使用时，将下方版本号和架构替换为下载的文件名，再解压进入目录：
+</div>
+
+---
+
+BloGo 面向喜欢把文章掌握在自己手里的单作者博客：你只需要维护本地的 Markdown / HTML 文件和 YAML 配置，BloGo 会在后台把整站预生成为纯静态 HTML，并在**同一个进程、同一个端口**里同时提供静态页面服务、轻量访问统计和定时构建刷新。
+
+下载发行包、解压、改几行配置就能直接上线，服务器不需要安装 Go、Node.js、Python 或任何独立数据库服务。
+
+## 核心特性
+
+- **零运行依赖，单进程托管**：Linux 发行包只包含静态编译的二进制文件与默认资源，内置 HTTP 服务、定时扫描重建、统计采集和定时报告生成；前面只需挂一层反向代理处理域名与 HTTPS。
+- **预生成 HTML 与原子发布**：所有页面在构建阶段完成渲染，访客请求直接读取静态产物，不执行 Markdown 解析、模板渲染或 SQL 查询；Linux 下支持 `staging -> releases -> current` 同文件系统原子切换，构建失败时自动保留上一版正常页面。
+- **清爽的三栏阅读主题**：参考 Jasmine 2.5.5 布局风格，提供自适应亮/暗/跟随系统三态切换、原生 `<dialog>` 图片灯箱、代码高亮与一键复制/自动换行，并结合自托管 Swup 实现无刷新局部导航；即使完全禁用 JavaScript，正文、导航与公式源码依然完整可读。
+- **开箱即用的写作能力**：支持 GFM、脚注、`[TOC]` 目录、自托管 KaTeX 数学公式与 Mermaid 图表（仅在包含对应内容的页面按需加载），支持文章/独立页面/完整 HTML (`standalone`) 与自动摘要提取。
+- **隐私优先的内置统计**：使用内置 SQLite (WAL) 存储每日汇总与可选明细，每日 UV 通过随机访客 ID + 本地密钥做 HMAC-SHA256 去重，不依赖第三方追踪脚本；提供公开阅读量 JSON 和仅本地可查的离线 HTML 报告。
+- **对迁移与订阅友好**：原生支持精确别名与单段通配符 `*` 301 重定向，自动生成 Sitemap、BlogPosting JSON-LD，以及 RSS 2.0、RSS 1.0 (RDF)、Atom 1.0 全文订阅源。
+
+## 目录结构
+
+解压发行包后，站点目录结构一目了然：
+
+```text
+BloGo/
+├── blog                  # 主程序（Windows 预览包为 blog.exe）
+├── config.yaml           # 后台运行配置（监听地址、域名、扫描周期、统计开关）
+├── content/              # 你的个人内容目录（升级时务必保留）
+│   ├── site.yaml         # 站点展示配置（名称、简介、头像、分类与标签）
+│   ├── posts/            # 博客文章（Markdown）
+│   ├── pages/            # 独立页面（如 about.md、links.md 或 .html 页面）
+│   └── assets/           # 图片与附件（/media/foo 对应 content/assets/foo）
+├── templates/            # 默认页面模板
+├── static/               # 默认样式、脚本、字体与自托管前端库
+├── deploy/               # systemd 服务文件与 Nginx 反代示例
+├── docs/                 # 使用与运维文档
+└── data/                 # 首次运行后自动生成（发布快照、SQLite 数据库、私有报告）
+```
+
+## 快速开始
+
+### 1. Linux 快速试运行
+
+前往 [Releases](https://github.com/lsy223622/BloGo/releases) 下载对应架构的正式包（`linux-amd64` 或 `linux-arm64`），核对 `SHA256SUMS` 后解压：
 
 ```sh
 tar -xzf BloGo-vX.Y.Z-linux-amd64.tar.gz
 cd BloGo-vX.Y.Z-linux-amd64
 ```
 
-先编辑 `config.yaml` 和 `content/site.yaml`；正式部署时填写自己的 `server.base_url`。保存后启动：
+先按你的需求修改 `config.yaml` 和 `content/site.yaml`（如果只是本机试用，默认配置已经可以跑起来），然后启动：
 
 ```sh
 ./blog serve
 ```
 
-浏览器打开 <http://127.0.0.1:25646/>。首次运行会建立私有 `data/`；正式站点请先在 `config.yaml` 填写 `server.base_url`，再按 [部署说明](docs/deployment.md) 配置域名反代和 TLS。
+打开浏览器访问 <http://127.0.0.1:25646/> 即可看到示例站点。首次启动会自动创建私有的 `data/` 目录，默认每 60 秒扫描一次内容变更、每 5 分钟刷新一次统计报告。
 
-编辑 `content/site.yaml` 设置名称、副标题、图标、每页条数、联系方式、分类和标签。在 `content/posts/` 写 Markdown 或 HTML。附件放 `content/assets/`，例如 `content/assets/photo.png` 的地址是 `/media/photo.png`。
+### 2. Windows 本地写作预览
 
-`serve` 是一个进程、一个端口，负责页面、事件采集、内容扫描和定时报告。默认每分钟检查内容、每五分钟刷新统计。`dev` 包含草稿并自动刷新浏览器，统计只记非草稿内容，数据独立存放在 `data/dev/`。
+如果你在 Windows 上写文章、调样式，可以下载 `-preview.zip` 包，解压后在目录内运行：
 
-## Linux 基础部署
+```powershell
+.\blog.exe dev
+```
 
-先自行解压发行包，填写 `config.yaml` 和 `content/site.yaml`，可在当前目录执行 `./blog serve` 试运行。准备正式安装时按 Ctrl+C 停止试运行，留在解压包的根目录（能看到 `blog`、`config.yaml` 和 `content/`），使用有 sudo 权限的账号一次执行下面整段首次安装命令：
+`dev` 模式默认监听 `127.0.0.1:25646`，会包含 `status: draft` 的草稿文章，检测到文件修改后自动重建并刷新浏览器。预览模式的统计和快照都隔离存放在 `data/dev/` 下，不会污染正式数据，且草稿页不会触发统计采集。
+
+### 3. 写你的第一篇文章
+
+在 `content/posts/` 下新建一个 Markdown 文件（例如 `hello-world.md`）：
+
+```markdown
+---
+id: hello-world
+title: 你好，BloGo
+status: public
+published: "2026-10-24T09:00:00+08:00"
+categories:
+  - tech
+tags:
+  - esp32
+---
+
+这是我的第一篇博客正文。如果需要插入本地图片，把文件放进 `content/assets/photo.png`，然后在正文里写：
+
+![示例图片](/media/photo.png)
+```
+
+> [!TIP]
+> `id` 和 `slug` 缺省时会自动从文件名推导；如果文件名包含中文，建议手动指定全小写 ASCII 的 `id` / `slug`（或自定义 `permalink`），以保持链接和历史统计身份稳定。
+
+## Linux 生产部署
+
+试运行确认没问题后，按 `Ctrl+C` 停止 `./blog serve`。保持终端停留在解压目录（能看到 `blog`、`config.yaml` 和 `content/`），使用有 `sudo` 权限的账号执行以下安装步骤，即可将站点部署到 `/opt/blogo` 并交由专用无登录账号 `blogo` 与 `systemd` 托管：
 
 ```sh
 sudo useradd --system --user-group --home /opt/blogo --shell /usr/sbin/nologin blogo
@@ -42,25 +119,36 @@ sudo systemctl enable --now blogo
 sudo journalctl -u blogo -f
 ```
 
-这会将当前包及已有试运行数据复制到固定安装目录 `/opt/blogo`，由专用 `blogo` 账号运行，并启用开机自启。最后一行持续显示日志，按 Ctrl+C 退出日志查看，服务仍在后台运行。配置和文章由你的维护账号或管理员编辑，程序只需读取内容、写入 `data/`。
+出现正常启动日志后按 `Ctrl+C` 退出日志查看，服务会在后台继续运行。
 
-在 `config.yaml` 中将 `server.base_url` 设为自己的公开域名；通过反代将该域名的请求转发到 `127.0.0.1:25646` 并配置 TLS。Nginx 可参考 [反代示例](deploy/nginx.conf.example)，替换域名与证书路径；使用面板管理反代时，填写同一上游地址即可。跨机代理还需填写 `server.trusted_proxies`。目录调整、备份及原位升级见 [部署说明](docs/deployment.md)。
+接下来完成上线前的两件事：
 
-## 写作与管理
+1. 在 `/opt/blogo/config.yaml` 中把 `server.base_url` 改为你的正式域名（例如 `https://blog.example.com`），修改后执行 `sudo systemctl restart blogo`。
+2. 配置 Nginx / OpenResty / Caddy 等反向代理并启用 HTTPS，将所有请求转发到 `127.0.0.1:25646`（可直接参考 [deploy/nginx.conf.example](deploy/nginx.conf.example)）。如果反代位于另一台机器，记得在 `server.trusted_proxies` 中填写代理服务器 IP 或 CIDR。
 
-- [配置与命令](docs/configuration.md)
-- [全部文章元数据与 Markdown 示例](docs/content-example.md)
-- [内容身份、分类、标签与 URL](docs/content-output.md)
-- [构建、扫描与失败保留](docs/build.md)
-- [默认主题和局部导航](docs/theme.md)
-- [Linux 部署、备份与升级](docs/deployment.md)
-- [统计与可选详细事件](docs/statistics.md)
+> [!IMPORTANT]
+> 离线统计报告默认生成在 `data/private/report.html`（预览模式在 `data/dev/private/report.html`），出于隐私保护它**不通过 HTTP 暴露**，需要查看时直接通过 SSH/SCP 取回本地用浏览器打开即可。完整运维、备份与原位升级流程请阅读 [Linux 部署、备份与升级](docs/deployment.md)。
 
-私有报告在 `data/private/report.html`，本地预览则在 `data/dev/private/report.html`。它不通过站点 HTTP 提供，复制到本机直接打开即可。升级时停止服务并备份安装目录，在原位置更新程序和默认资源，保留自己的 `config.yaml`、`content/` 和完整 `data/`，再启动服务。数据库与原访客密钥必须一起保留；具体操作见部署说明。
+## 文档索引
+
+| 文档 | 内容说明 |
+| --- | --- |
+| [配置与命令](docs/configuration.md) | `config.yaml` 与 `content/site.yaml` 全部字段、热更新范围及 7 个 CLI 子命令用法 |
+| [内容结构、路由与订阅](docs/content-output.md) | 文章/页面身份、三种可见性、分类标签规则、通配符别名、RSS/RDF/Atom 全文订阅 |
+| [文章格式与 Markdown 完整示例](docs/content-example.md) | 可直接复制试用的标准文章模板，涵盖全部 14 个 Front Matter 字段与 Markdown 语法 |
+| [Markdown 渲染特性](docs/markdown-support.md) | Goldmark 扩展、`[TOC]` 目录、Chroma 代码高亮、KaTeX 公式、Mermaid 图表与摘要规则 |
+| [默认主题与局部导航](docs/theme.md) | 三栏布局、Logo/Favicon/友链/站长名片定制、暗色模式、图片灯箱、Swup 与 SEO 元数据 |
+| [构建、快照与原子发布](docs/build.md) | 内容指纹、快照校验、失败保留策略、Linux 原子切换与 Windows 预览目录机制 |
+| [Linux 部署、备份与升级](docs/deployment.md) | 首次安装、systemd 权限边界、反代设置、数据库与密钥配套备份、原位升级与回滚 |
+| [统计与隐私说明](docs/statistics.md) | 零 Cookie 访客去重、`/api/events` 协议、限流与可信代理、可选详细模式与离线报告 |
+| [本地博文试用导入](docs/local-preview-import.md) | 使用 `scripts/import-preview.py` 在不修改原仓库的情况下导入本地 Markdown 笔记预览 |
+| [安全与发行验收](docs/security-validation.md) | 本地测试套件、Docker 隔离集成测试、发行包校验与安全边界说明 |
+
+如果你关心内部模块划分与历史架构演进，还可以查阅 [技术设计](docs/design/DESIGN.md)、[工程实施索引](docs/design/IMPLEMENTATION_PLAN.md) 与 [发行简化方案](docs/design/RELEASE_SIMPLIFICATION.md)。
 
 ## 从源码开发
 
-构建与测试使用 Go 1.27.3，CI 与发行构建从 `go.mod` 的 `go` 指令读取同一版本。本地保持默认 `GOTOOLCHAIN=auto`，或安装该版本及后续安全补丁版。JavaScript 和导入工具测试另需 Node 与 Python；这些都不是发行包的运行依赖。
+从源码编译或运行全套测试需要 **Go 1.27.3+**（与 `go.mod` 中声明的最低安全版本一致）；前端和工具脚本测试另需 Node.js 与 Python 3.11+（这些均**不是**发行包的运行依赖）：
 
 ```sh
 go test ./...
@@ -70,6 +158,10 @@ python -m unittest discover -s scripts -p 'test_*.py'
 go run ./cmd/blog dev
 ```
 
-[技术设计](docs/design/DESIGN.md)、[发行实施计划](docs/design/RELEASE_IMPLEMENTATION_PLAN.md) 与 [验收说明](docs/security-validation.md) 记录架构及验证方法。
+GitHub Actions 会在打 `v*` 标签时自动执行测试、锁定依赖构建三平台二进制文件、通过白名单收集运行时资源与依赖许可证、校验归档并发布 Release 与 `SHA256SUMS`。
 
-发行工作流在 `v*` 标签触发：测试、锁定模块构建、白名单打包、解压验收，最后上传发行资产。源码仓库与发行包使用通用示例身份，个人输入与运行数据不进入包。
+## 致谢与许可
+
+- 默认主题布局灵感来自 Kent Liao 的 [Jasmine](https://github.com/liaocp666/Jasmine)（GPLv3）。
+- 前端渐进增强与图标基于自托管开源项目：[Swup](https://swup.js.org/)、[KaTeX](https://katex.org/)、[Mermaid](https://mermaid.js.org/) 与 [Tabler Icons](https://tabler.io/icons)。
+- 本项目基于 [GNU General Public License v3.0](LICENSE) 开源。
