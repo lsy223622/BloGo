@@ -48,7 +48,7 @@ func PrepareStandalone(body string, noIndex bool, script string) ([]byte, error)
 				}
 			}
 			if name == "robots" {
-				for _, directive := range strings.FieldsFunc(value, func(r rune) bool { return r == ',' || r == ' ' || r == '\t' || r == '\n' }) {
+				for _, directive := range strings.FieldsFunc(value, func(r rune) bool { return r == ',' || r == ' ' || r == '\t' || r == '\n' || r == '\r' }) {
 					if directive == "noindex" || directive == "none" {
 						hasNoIndex = true
 					}

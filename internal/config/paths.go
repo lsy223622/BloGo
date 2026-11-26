@@ -4,6 +4,7 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"runtime"
 	"strings"
 )
 
@@ -41,6 +42,10 @@ func resolved(path string) (string, error) {
 }
 
 func contains(parent, child string) bool {
+	if runtime.GOOS == "windows" {
+		parent = strings.ToLower(filepath.Clean(parent))
+		child = strings.ToLower(filepath.Clean(child))
+	}
 	rel, err := filepath.Rel(parent, child)
 	return err == nil && rel != ".." && !strings.HasPrefix(rel, ".."+string(filepath.Separator))
 }

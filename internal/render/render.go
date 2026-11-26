@@ -77,10 +77,21 @@ func New(c *config.Config, pages []*site.Page, tax *content.Taxonomies, assets m
 			}
 			return t.Format("2006-01-02")
 		},
-		"summary":  func(item *content.ContentItem) string { return r.prepared[item.ID].Summary },
-		"cover":    func(item *content.ContentItem) string { cover, _ := item.Meta.Extra["cover"].(string); return cover },
-		"category": func(id string) string { return tax.Categories[id].Name },
-		"tag":      func(id string) string { return tax.Tags[id].Name },
+		"summary": func(item *content.ContentItem) string { return r.prepared[item.ID].Summary },
+		"cover":   func(item *content.ContentItem) string { cover, _ := item.Meta.Extra["cover"].(string); return cover },
+		"isSVG":   func(p string) bool { return strings.HasSuffix(strings.ToLower(p), ".svg") },
+		"category": func(id string) string {
+			if tax == nil {
+				return id
+			}
+			return tax.Categories[id].Name
+		},
+		"tag": func(id string) string {
+			if tax == nil {
+				return id
+			}
+			return tax.Tags[id].Name
+		},
 		"countable": func(item *content.ContentItem) bool {
 			return c.Stats.Enabled && item.Stats && item.Status == content.Public
 		},

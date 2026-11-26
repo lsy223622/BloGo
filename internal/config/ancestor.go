@@ -18,6 +18,10 @@ func existingAncestor(path string) (string, error) {
 		if !os.IsNotExist(err) {
 			return "", err
 		}
-		p = filepath.Dir(p)
+		parent := filepath.Dir(p)
+		if parent == p {
+			return "", err
+		}
+		p = parent
 	}
 }

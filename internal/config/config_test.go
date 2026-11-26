@@ -258,3 +258,28 @@ func TestInputOutputAndPrivatePathSeparation(t *testing.T) {
 		})
 	}
 }
+
+func TestApplyContentSettingsPreservesExtra(t *testing.T) {
+	c, err := Load(fixture(t, ""))
+	if err != nil {
+		t.Fatal(err)
+	}
+	settings := &ContentSettings{
+		SchemaVersion:   1,
+		Title:           "Blog",
+		Language:        "zh-CN",
+		PageSize:        10,
+		SummaryMaxChars: 160,
+		Extra:           map[string]any{"footer_note": "hello"},
+	}
+	c.ApplyContentSettings(settings)
+	if got, _ := c.Extra["footer_note"].(string); got != "hello" {
+		t.Fatalf("expected extra.footer_note=hello, got %v", c.Extra)
+	}
+	if _, ok := c.Extra["profile"]; !ok {
+		t.Fatalf("expected profile in Extra: %v", c.Extra)
+	}
+	if _, mutated := settings.Extra["profile"]; mutated {
+		t.Fatal("ApplyContentSettings mutated settings.Extra")
+	}
+}

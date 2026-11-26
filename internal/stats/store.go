@@ -206,6 +206,9 @@ func (s *Store) Cleanup(ctx context.Context, now time.Time, visitorRetention tim
 	if !s.writable {
 		return fmt.Errorf("read-only statistics connection")
 	}
+	if zone == nil {
+		return fmt.Errorf("timezone required")
+	}
 	tx, err := s.db.BeginTx(ctx, nil)
 	if err != nil {
 		return err

@@ -10,6 +10,7 @@ import (
 	"os"
 	"path/filepath"
 	"sort"
+	"strings"
 	"time"
 
 	"github.com/lsy223622/BloGo/internal/config"
@@ -277,7 +278,7 @@ func generateReport(ctx context.Context, c *config.Config, now time.Time, before
 		Details                            []DetailEvent
 		DetailCount                        int
 		DetailsEnabled                     bool
-	}{c.Site.Title, c.Site.BaseURL, manifest.BuildID, now.Format(time.RFC3339), snapshot.PV, snapshot.UV, snapshot.Days, pages, snapshot.Sources, snapshot.Details, snapshot.DetailCount, c.Stats.Details.Enabled}
+	}{c.Site.Title, strings.TrimRight(c.Site.BaseURL, "/"), manifest.BuildID, now.Format(time.RFC3339), snapshot.PV, snapshot.UV, snapshot.Days, pages, snapshot.Sources, snapshot.Details, snapshot.DetailCount, c.Stats.Details.Enabled}
 	if err = privateReportTemplate.Execute(&html, model); err != nil {
 		return err
 	}

@@ -388,3 +388,32 @@ func TestFormulaAssetsAreAdvertisedOnlyByFormulaContent(t *testing.T) {
 		})
 	}
 }
+
+func TestUnlinkedCategoryFaviconTypeAndCRLFStandalone(t *testing.T) {
+	c, err := config.Load("../../config.yaml")
+	if err != nil {
+		t.Fatal(err)
+	}
+	c.Content.Favicon = "/media/favicon.png"
+	tax := &content.Taxonomies{Categories: map[string]content.Category{"secretcat": {Name: "Secret Cat"}}}
+	item := &content.ContentItem{ID: "post:unlisted", Kind: content.Post, Format: content.Markdown, Status: content.Unlisted, URL: "/posts/unlisted/", Meta: content.Metadata{Title: "Unlisted", Categories: []string{"secretcat"}}}
+	p := &site.Page{ID: item.ID, Kind: "post", URL: item.URL, Title: "Unlisted", Visibility: content.Unlisted, Content: item}
+	r, err := New(c, []*site.Page{p}, tax, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	out, err := r.Render(p)
+	if err != nil {
+		t.Fatal(err)
+	}
+	html := string(out)
+	if strings.Contains(html, `type="image/svg+xml"`) || !strings.Contains(html, `href="/media/favicon.png"`) {
+		t.Fatalf("unexpected non-SVG favicon markup: %s", html)
+	}
+	if strings.Contains(html, `href="/categories/secretcat/"`) || !strings.Contains(html, `<span>Secret Cat</span>`) {
+		t.Fatalf("unlinked category should render as span: %s", html)
+	}
+	if _, err := PrepareStandalone("<!doctype html><html><head><meta name=\"robots\" content=\"noindex\r\n\"></head><body>ok</body></html>", true, ""); err != nil {
+		t.Fatalf("CRLF robots noindex rejected: %v", err)
+	}
+}

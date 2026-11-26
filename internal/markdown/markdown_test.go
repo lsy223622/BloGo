@@ -123,3 +123,13 @@ func TestMermaidFencePreservesEscapedDiagramSource(t *testing.T) {
 		t.Fatalf("diagram source must remain escaped and readable: %s", r.HTML)
 	}
 }
+
+func TestInlineMathTrailingEscapedBackslash(t *testing.T) {
+	r, err := Convert(`$a \\$ next`, "", 160)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !strings.Contains(r.HTML, `class="math-inline"`) || !strings.Contains(r.HTML, `$a \\$`) {
+		t.Fatalf("inline math with escaped backslash failed: %s", r.HTML)
+	}
+}

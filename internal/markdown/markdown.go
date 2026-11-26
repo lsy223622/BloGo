@@ -30,11 +30,29 @@ type Result struct {
 	Mermaid       bool
 }
 
+var (
+	defaultMarkdown = goldmark.New(
+		goldmark.WithExtensions(extension.GFM, extension.Footnote),
+		goldmark.WithParserOptions(
+			parser.WithAutoHeadingID(),
+			parser.WithInlineParsers(util.Prioritized(&mathInlineParser{}, 150)),
+			parser.WithBlockParsers(util.Prioritized(&mathBlockParser{}, 50)),
+		),
+		goldmark.WithRendererOptions(
+			gmhtml.WithUnsafe(),
+			renderer.WithNodeRenderers(util.Prioritized(&mathRenderer{}, 100), util.Prioritized(&codeRenderer{}, 100)),
+		),
+	)
+	chromaFormatter  = html.New(html.WithClasses(true))
+	chromaLightStyle = styles.Get("github")
+	chromaDarkStyle  = styles.Get("github-dark")
+)
+
 func Convert(body, explicitSummary string, maxChars int) (Result, error) {
 	if maxChars <= 0 {
 		return Result{}, fmt.Errorf("summary limit must be positive")
 	}
-	md := goldmark.New(goldmark.WithExtensions(extension.GFM, extension.Footnote), goldmark.WithParserOptions(parser.WithAutoHeadingID(), parser.WithInlineParsers(util.Prioritized(&mathInlineParser{}, 150)), parser.WithBlockParsers(util.Prioritized(&mathBlockParser{}, 50))), goldmark.WithRendererOptions(gmhtml.WithUnsafe(), renderer.WithNodeRenderers(util.Prioritized(&mathRenderer{}, 100), util.Prioritized(&codeRenderer{}, 100))))
+	md := defaultMarkdown
 	source := []byte(body)
 	doc := md.Parser().Parse(text.NewReader(source))
 	tocEnabled := false
@@ -56,7 +74,8 @@ func Convert(body, explicitSummary string, maxChars int) (Result, error) {
 		}
 		if h, ok := n.(*ast.Heading); ok && tocEnabled {
 			id, _ := h.AttributeString("id")
-			result.TOC = append(result.TOC, Heading{h.Level, string(id.([]byte)), plainInline(h, source, false)})
+			idBytes, _ := id.([]byte)
+			result.TOC = append(result.TOC, Heading{h.Level, string(idBytes), plainInline(h, source, false)})
 		}
 		if fence, ok := n.(*ast.FencedCodeBlock); ok && string(fence.Language(source)) == "mermaid" {
 			result.Mermaid = true
@@ -156,15 +175,15 @@ func renderCode(w util.BufWriter, source []byte, n ast.Node, enter bool) (ast.Wa
 	if err != nil {
 		return ast.WalkStop, err
 	}
-	err = html.New(html.WithClasses(true)).Format(w, styles.Get("github"), tokens)
+	err = chromaFormatter.Format(w, chromaLightStyle, tokens)
 	return ast.WalkSkipChildren, err
 }
 
 func HighlightCSS() string {
 	var b bytes.Buffer
-	_ = html.New(html.WithClasses(true)).WriteCSS(&b, styles.Get("github"))
+	_ = chromaFormatter.WriteCSS(&b, chromaLightStyle)
 	var dark bytes.Buffer
-	_ = html.New(html.WithClasses(true)).WriteCSS(&dark, styles.Get("github-dark"))
+	_ = chromaFormatter.WriteCSS(&dark, chromaDarkStyle)
 	scope := func(prefix string) string {
 		s := strings.ReplaceAll(dark.String(), ".chroma", prefix+" .chroma")
 		// Dark styles omit tokens that inherit their base color. Reset the light

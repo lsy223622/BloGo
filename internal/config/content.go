@@ -30,5 +30,10 @@ func (c *Config) ApplyContentSettings(settings *ContentSettings) {
 	for _, p := range settings.Profile {
 		profile = append(profile, map[string]any{"type": p.Type, "label": p.Label, "url": p.URL})
 	}
-	c.Extra = map[string]any{"profile": profile}
+	extra := make(map[string]any, len(settings.Extra)+1)
+	for k, v := range settings.Extra {
+		extra[k] = v
+	}
+	extra["profile"] = profile
+	c.Extra = extra
 }

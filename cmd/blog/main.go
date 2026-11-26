@@ -43,7 +43,7 @@ func run(args []string, out, errOut io.Writer) int {
 		flags.StringVar(&output, "output", "", "independent output directory (required)")
 	}
 	if command == "dev" {
-		flags.StringVar(&output, "output", "", "preview snapshot directory (default data/dev/releases)")
+		flags.StringVar(&output, "output", "", "preview snapshot directory (default data/dev/previews)")
 		flags.StringVar(&listen, "listen", "127.0.0.1:25646", "loopback preview IP and port")
 	}
 	flags.Usage = func() {
@@ -63,7 +63,12 @@ func run(args []string, out, errOut io.Writer) int {
 		return 1
 	}
 	c, err := config.Load(*configFile)
-	if err == nil && command == "build" {
+	if err != nil {
+		fmt.Fprintf(errOut, "blog %s: %v\n", command, err)
+		return 1
+	}
+	switch command {
+	case "build":
 		result, buildErr := build.Build(c, output, false)
 		if buildErr != nil {
 			fmt.Fprintf(errOut, "blog build: %v\n", buildErr)
@@ -74,8 +79,7 @@ func run(args []string, out, errOut io.Writer) int {
 		}
 		fmt.Fprintf(out, "Built %d pages in %s (%s)\n", len(result.Manifest.Pages), result.Output, result.Manifest.BuildID)
 		return 0
-	}
-	if err == nil && command == "publish" {
+	case "publish":
 		result, publishErr := build.Publish(c)
 		if publishErr != nil {
 			fmt.Fprintf(errOut, "blog publish: %v\n", publishErr)
@@ -86,8 +90,7 @@ func run(args []string, out, errOut io.Writer) int {
 		}
 		fmt.Fprintf(out, "Published %s\n", result.Output)
 		return 0
-	}
-	if err == nil && command == "serve" {
+	case "serve":
 		ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
 		defer stop()
 		if err = server.Serve(ctx, c, errOut); err != nil {
@@ -95,8 +98,7 @@ func run(args []string, out, errOut io.Writer) int {
 			return 1
 		}
 		return 0
-	}
-	if err == nil && command == "watch" {
+	case "watch":
 		ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
 		defer stop()
 		if err = build.Watch(ctx, c, errOut); err != nil {
@@ -104,8 +106,7 @@ func run(args []string, out, errOut io.Writer) int {
 			return 1
 		}
 		return 0
-	}
-	if err == nil && command == "dev" {
+	case "dev":
 		ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
 		defer stop()
 		if err = server.Dev(ctx, c, output, listen, errOut); err != nil {
@@ -113,8 +114,7 @@ func run(args []string, out, errOut io.Writer) int {
 			return 1
 		}
 		return 0
-	}
-	if err == nil && command == "stats" {
+	case "stats":
 		ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
 		defer stop()
 		if err = stats.Serve(ctx, c, errOut); err != nil {
@@ -122,22 +122,15 @@ func run(args []string, out, errOut io.Writer) int {
 			return 1
 		}
 		return 0
-	}
-	if err == nil && command == "report" {
+	case "report":
 		if err = stats.GenerateReport(context.Background(), c); err != nil {
 			fmt.Fprintf(errOut, "blog report: %v\n", err)
 			return 1
 		}
 		fmt.Fprintf(out, "Generated %s and %s\n", c.Stats.PublicOutput, c.Stats.PrivateOutput)
 		return 0
-	}
-	if err == nil {
-		err = c.Validate(command, output)
-	}
-	if err != nil {
-		fmt.Fprintf(errOut, "blog %s: %v\n", command, err)
+	default:
+		fmt.Fprintf(errOut, "blog %s: not implemented\n", command)
 		return 1
 	}
-	fmt.Fprintf(errOut, "blog %s: not implemented\n", command)
-	return 1
 }

@@ -327,7 +327,10 @@ func (r *service) configureCollector(ctx context.Context) error {
 func (r *service) report(ctx context.Context) error {
 	bounded, cancel := context.WithTimeout(ctx, 10*time.Second)
 	defer cancel()
-	zone, _ := time.LoadLocation(r.config.Site.Timezone)
+	zone, err := time.LoadLocation(r.config.Site.Timezone)
+	if err != nil {
+		return err
+	}
 	if err := r.store.Cleanup(bounded, time.Now(), time.Duration(r.config.Stats.VisitorRetention), zone, time.Duration(r.config.Stats.Details.Retention)); err != nil {
 		return err
 	}

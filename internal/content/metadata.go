@@ -94,9 +94,6 @@ func (item *ContentItem) Validate(location *time.Location, taxonomies *Taxonomie
 		if _, ok := taxonomies.Categories[id]; !ok {
 			continue
 		}
-		if !ValidID(id) {
-			return item.fieldError("categories", "invalid ASCII stable ID "+id)
-		}
 		if !seen[id] {
 			categories = append(categories, id)
 			seen[id] = true
@@ -106,9 +103,6 @@ func (item *ContentItem) Validate(location *time.Location, taxonomies *Taxonomie
 	for _, id := range item.Meta.Tags {
 		if _, ok := taxonomies.Tags[id]; !ok {
 			continue
-		}
-		if !ValidID(id) {
-			return item.fieldError("tags", "invalid ASCII stable ID "+id)
 		}
 		if !seen[id] {
 			tags = append(tags, id)

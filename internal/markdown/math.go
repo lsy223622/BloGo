@@ -38,7 +38,14 @@ func (*mathInlineParser) Parse(parent ast.Node, r text.Reader, pc parser.Context
 		return nil
 	}
 	for i := 1; i < len(line); i++ {
-		if line[i] == '$' && line[i-1] != '\\' {
+		if line[i] == '$' {
+			backslashes := 0
+			for j := i - 1; j >= 0 && line[j] == '\\'; j-- {
+				backslashes++
+			}
+			if backslashes%2 != 0 {
+				continue
+			}
 			if len(bytes.TrimSpace(line[1:i])) == 0 {
 				return nil
 			}

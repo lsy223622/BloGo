@@ -2,8 +2,10 @@
   "use strict";
   const root = document.documentElement;
   document.querySelectorAll('.site-profile [data-email]').forEach(node => {
-    const bytes = Uint8Array.from(atob(node.dataset.email), character => character.charCodeAt(0) ^ 0xa7);
-    node.textContent = new TextDecoder().decode(bytes);
+    try {
+      const bytes = Uint8Array.from(atob(node.dataset.email), character => character.charCodeAt(0) ^ 0xa7);
+      node.textContent = new TextDecoder().decode(bytes);
+    } catch (_) {}
     node.removeAttribute('data-email');
   });
   const icons = {
@@ -125,8 +127,8 @@
       showTooltip(toggle);
       try { localStorage.setItem("blogo-theme", preference); } catch (_) {}
     });
-    media.addEventListener("change", () => { if (preference === 'system') applyTheme(); });
   }
+  media.addEventListener?.("change", () => { if (preference === 'system') applyTheme(); });
   const destroyPage = () => {
     hideTooltip();
     document.querySelectorAll('.lightbox').forEach(dialog => dialog.remove());
@@ -248,16 +250,22 @@
       });
       const list = document.querySelector("[data-popular-posts]");
       if (list && !list.dataset.loaded && Array.isArray(data.popular_30d)) {
-        list.dataset.loaded = 'true';
         data.popular_30d.slice(0, 5).forEach((post) => {
           if (typeof post.url !== "string" || !/^\/(?:[a-z0-9-]+\/)+$/.test(post.url) || typeof post.title !== "string") return;
           const item = document.createElement("li"); const link = document.createElement("a");
           link.href = post.url; link.textContent = post.title; item.append(link); list.append(item);
         });
-        if (list.childElementCount) list.closest("section").hidden = false;
+        if (list.childElementCount) {
+          list.dataset.loaded = 'true';
+          list.closest("section").hidden = false;
+        }
       }
     }).catch(() => {});
-    if (diagrams.length && !window.mermaid && main.dataset.mermaidSrc) {
+    loadAndRenderMermaid(main);
+  };
+  const loadAndRenderMermaid = async main => {
+    if (!diagrams.length) return;
+    if (!window.mermaid && main.dataset.mermaidSrc) {
       if (!mermaidLoading) mermaidLoading = new Promise((resolve,reject) => {
         const script = document.createElement('script');
         script.src = main.dataset.mermaidSrc;
@@ -269,7 +277,6 @@
     }
     if (main !== activeMain) return;
     await renderDiagrams();
-    if (main !== activeMain) return;
   };
   window.BloGoPage = {init:initPage, destroy:destroyPage};
   const initialPage = () => { initPage().catch(() => {}); };

@@ -127,3 +127,24 @@ func TestReportLocksAndManifestChangePreserveOutputs(t *testing.T) {
 		t.Fatal("invalid manifest accepted")
 	}
 }
+
+func TestPrivateReportStripsTrailingSlashInBaseURL(t *testing.T) {
+	_, s, c, _ := apiFixture(t)
+	c.Site.BaseURL = "https://blog.example/"
+	c.Stats.DatabasePath = databasePath(t, s)
+	c.Stats.PublicOutput = filepath.Join(t.TempDir(), "stats.json")
+	c.Stats.PrivateOutput = filepath.Join(t.TempDir(), "report.html")
+	if _, err := s.Record(context.Background(), visit("event-slash", "post:a", "2026-10-23", "direct")); err != nil {
+		t.Fatal(err)
+	}
+	if err := generateReport(context.Background(), c, time.Now(), nil); err != nil {
+		t.Fatal(err)
+	}
+	html, err := os.ReadFile(c.Stats.PrivateOutput)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if strings.Contains(string(html), "https://blog.example//posts/a/") || !strings.Contains(string(html), "https://blog.example/posts/a/") {
+		t.Fatalf("double slash in private report links: %s", html)
+	}
+}
