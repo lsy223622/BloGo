@@ -11,6 +11,7 @@ import (
 	"mime"
 	"net/http"
 	"net/url"
+	"os"
 	"regexp"
 	"sync"
 	"time"
@@ -37,6 +38,12 @@ type Handler struct {
 	now          func() time.Time
 	limit        *rateLimit
 	sources      sourceLimits
+	manifestMu   sync.RWMutex
+	manifestMod  time.Time
+	manifestSize int64
+	manifest     *site.Manifest
+	byID         map[string]site.PageRecord
+	byURL        map[string]string
 }
 type rateLimit struct {
 	mu     sync.Mutex
@@ -62,9 +69,6 @@ func NewHandler(c *config.Config, store *Store, key []byte) (*Handler, error) {
 	if len(key) != 32 {
 		return nil, fmt.Errorf("expected 32-byte visitor key")
 	}
-	if _, err := site.ReadManifest(c.Stats.ManifestPath); err != nil {
-		return nil, err
-	}
 	origin, err := normalizedOrigin(c.Site.BaseURL)
 	if err != nil {
 		return nil, err
@@ -75,7 +79,47 @@ func NewHandler(c *config.Config, store *Store, key []byte) (*Handler, error) {
 		return nil, err
 	}
 	now := time.Now()
-	return &Handler{config: c, store: store, key: append([]byte(nil), key...), zone: zone, origin: origin, host: base.Hostname(), now: time.Now, limit: &rateLimit{tokens: 200, last: now}}, nil
+	h := &Handler{config: c, store: store, key: append([]byte(nil), key...), zone: zone, origin: origin, host: base.Hostname(), now: time.Now, limit: &rateLimit{tokens: 200, last: now}}
+	if _, _, err := h.getManifest(); err != nil {
+		return nil, err
+	}
+	return h, nil
+}
+
+func (h *Handler) getManifest() (map[string]site.PageRecord, map[string]string, error) {
+	info, err := os.Stat(h.config.Stats.ManifestPath)
+	if err != nil {
+		return nil, nil, err
+	}
+	h.manifestMu.RLock()
+	if h.manifest != nil && info.ModTime().Equal(h.manifestMod) && info.Size() == h.manifestSize {
+		byID, byURL := h.byID, h.byURL
+		h.manifestMu.RUnlock()
+		return byID, byURL, nil
+	}
+	h.manifestMu.RUnlock()
+
+	h.manifestMu.Lock()
+	defer h.manifestMu.Unlock()
+	if h.manifest != nil && info.ModTime().Equal(h.manifestMod) && info.Size() == h.manifestSize {
+		return h.byID, h.byURL, nil
+	}
+	manifest, err := site.ReadManifest(h.config.Stats.ManifestPath)
+	if err != nil {
+		return nil, nil, err
+	}
+	byID := make(map[string]site.PageRecord, len(manifest.Pages))
+	byURL := make(map[string]string, len(manifest.Pages))
+	for _, p := range manifest.Pages {
+		byID[p.ID] = p
+		byURL[p.URL] = p.ID
+	}
+	h.manifest = manifest
+	h.manifestMod = info.ModTime()
+	h.manifestSize = info.Size()
+	h.byID = byID
+	h.byURL = byURL
+	return byID, byURL, nil
 }
 
 func decodeEvent(body []byte) (Event, error) {
@@ -178,23 +222,17 @@ func (h *Handler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		http.Error(w, "invalid event", 400)
 		return
 	}
-	manifest, err := site.ReadManifest(h.config.Stats.ManifestPath)
+	byID, byURL, err := h.getManifest()
 	if err != nil {
 		http.Error(w, "statistics unavailable", 503)
 		return
 	}
-	var current *site.PageRecord
-	for n := range manifest.Pages {
-		p := &manifest.Pages[n]
-		if p.ID == event.PageID {
-			current = p
-			break
-		}
-	}
-	if current == nil || !current.StatsEnabled || (current.Visibility != content.Public && current.Visibility != content.Unlisted) {
+	p, ok := byID[event.PageID]
+	if !ok || !p.StatsEnabled || (p.Visibility != content.Public && p.Visibility != content.Unlisted) {
 		http.Error(w, "invalid event", 400)
 		return
 	}
+	current := &p
 	if origin := r.Header.Get("Origin"); origin != "" {
 		normalized, err := normalizedOrigin(origin)
 		if err != nil || normalized != h.origin {
@@ -216,11 +254,9 @@ func (h *Handler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		// An old open document can retain its previous URL after publication. Only
 		// reject a path currently assigned to a different known page; 404 paths
 		// and old URLs never become persisted event fields.
-		for _, p := range manifest.Pages {
-			if p.URL == ref.Path && p.ID != event.PageID {
-				http.Error(w, "invalid event context", 400)
-				return
-			}
+		if ownerID, exists := byURL[ref.Path]; exists && ownerID != event.PageID {
+			http.Error(w, "invalid event context", 400)
+			return
 		}
 	}
 	source, err := NormalizeSource(event.ReferrerHost, h.host)

@@ -4,11 +4,13 @@ import (
 	"bytes"
 	"context"
 	"encoding/json"
+	"net/http"
 	"net/http/httptest"
 	"os"
 	"path/filepath"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/lsy223622/BloGo/internal/build"
 	"github.com/lsy223622/BloGo/internal/config"
@@ -132,4 +134,62 @@ func TestPrivatePathsNotServed(t *testing.T) {
 			t.Fatal("disabled endpoint", path, w.Code)
 		}
 	}
+}
+
+type blockingCollector struct {
+	started chan struct{}
+	release chan struct{}
+}
+
+func (b *blockingCollector) ServeHTTP(w http.ResponseWriter, r *http.Request) {
+	close(b.started)
+	<-b.release
+	w.WriteHeader(http.StatusNoContent)
+}
+
+func TestReconfigureDoesNotStallBehindInFlightRequest(t *testing.T) {
+	h, c, published, _ := httpFixture(t)
+	blocker := &blockingCollector{started: make(chan struct{}), release: make(chan struct{})}
+	if err := h.Reconfigure(c, published, blocker); err != nil {
+		t.Fatal(err)
+	}
+	reqDone := make(chan int, 1)
+	go func() {
+		r := httptest.NewRequest("POST", "/api/events", nil)
+		r.RemoteAddr = "127.0.0.1:10"
+		w := httptest.NewRecorder()
+		h.ServeHTTP(w, r)
+		reqDone <- w.Code
+	}()
+	<-blocker.started
+
+	reconfigDone := make(chan *httpSnapshot, 1)
+	go func() {
+		prev, err := h.reconfigure(c, published, nil)
+		if err != nil {
+			t.Error(err)
+		}
+		reconfigDone <- prev
+	}()
+
+	var prev *httpSnapshot
+	select {
+	case prev = <-reconfigDone:
+	case <-time.After(2 * time.Second):
+		close(blocker.release)
+		t.Fatal("Reconfigure stalled behind in-flight request")
+	}
+
+	w := httptest.NewRecorder()
+	h.ServeHTTP(w, httptest.NewRequest("GET", "/", nil))
+	if w.Code != 200 {
+		close(blocker.release)
+		t.Fatalf("new request failed during in-flight old request: %d", w.Code)
+	}
+
+	close(blocker.release)
+	if code := <-reqDone; code != http.StatusNoContent {
+		t.Fatalf("blocked request returned %d", code)
+	}
+	prev.inFlight.Wait()
 }

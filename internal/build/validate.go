@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"io"
 	"net/url"
+	"os"
 	"path"
 	"sort"
 	"strings"
@@ -15,8 +16,19 @@ import (
 )
 
 func validateOutput(public string, pages []*site.Page, origin string, strict bool) ([]string, error) {
-	files, err := readTree(public, func(file string) bool { return path.Ext(file) == ".html" || staticAllowed(file) })
-	if err != nil {
+	files := map[string]bool{}
+	htmlFiles := map[string][]byte{}
+	if err := walkTree(public, func(file string) bool { return path.Ext(file) == ".html" || staticAllowed(file) }, func(r *os.Root, file string) error {
+		files[file] = true
+		if path.Ext(file) == ".html" {
+			data, err := r.ReadFile(file)
+			if err != nil {
+				return err
+			}
+			htmlFiles[file] = data
+		}
+		return nil
+	}); err != nil {
 		return nil, err
 	}
 	for _, feed := range []string{"rss.xml", "feed/rss/index.xml", "feed/atom/index.xml"} {
@@ -54,16 +66,13 @@ func validateOutput(public string, pages []*site.Page, origin string, strict boo
 		return nil, err
 	}
 	warnings := map[string]bool{}
-	for _, file := range fileKeys(files) {
-		if path.Ext(file) != ".html" {
-			continue
-		}
+	for _, file := range fileKeys(htmlFiles) {
 		if !expected[file] {
 			return nil, fmt.Errorf("HTML output lacks Manifest entry %s", file)
 		}
 		base := *baseOrigin
 		base.Path = "/" + strings.TrimSuffix(file, "index.html")
-		z := html.NewTokenizer(bytes.NewReader(files[file]))
+		z := html.NewTokenizer(bytes.NewReader(htmlFiles[file]))
 		for {
 			kind := z.Next()
 			if kind == html.ErrorToken {

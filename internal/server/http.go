@@ -37,6 +37,7 @@ type httpSnapshot struct {
 	proxies   []netip.Prefix
 	collector http.Handler
 	aliases   []string
+	inFlight  sync.WaitGroup
 }
 type Handler struct {
 	mu      sync.RWMutex
@@ -59,17 +60,22 @@ func newHandler(c *config.Config, published *build.Result, collector http.Handle
 }
 
 func (h *Handler) Reconfigure(c *config.Config, published *build.Result, collector http.Handler) error {
+	_, err := h.reconfigure(c, published, collector)
+	return err
+}
+
+func (h *Handler) reconfigure(c *config.Config, published *build.Result, collector http.Handler) (*httpSnapshot, error) {
 	if published == nil || published.Manifest == nil {
-		return fmt.Errorf("published manifest required")
+		return nil, fmt.Errorf("published manifest required")
 	}
 	root, err := os.OpenRoot(filepath.Join(published.Output, "public"))
 	if err != nil {
-		return err
+		return nil, err
 	}
 	defer root.Close()
 	proxies, err := TrustedProxies(c.Server.TrustedProxies)
 	if err != nil {
-		return err
+		return nil, err
 	}
 	result := *published
 	manifest := *published.Manifest
@@ -99,7 +105,7 @@ func (h *Handler) Reconfigure(c *config.Config, published *build.Result, collect
 		}
 		return nil
 	}); err != nil {
-		return err
+		return nil, err
 	}
 	for _, page := range manifest.Pages {
 		state.routes[page.URL] = content.OutputPath(page.URL)
@@ -107,9 +113,10 @@ func (h *Handler) Reconfigure(c *config.Config, published *build.Result, collect
 	}
 	state.aliases = site.WildcardAliases(result.Redirects)
 	h.mu.Lock()
+	prev := h.current
 	h.current = state
 	h.mu.Unlock()
-	return nil
+	return prev, nil
 }
 
 func (h *Handler) Update(published *build.Result) error {
@@ -123,8 +130,10 @@ var immutableAsset = regexp.MustCompile(`^assets/[^/]+\.[a-f0-9]{16}\.(css|js)$`
 
 func (h *Handler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	h.mu.RLock()
-	defer h.mu.RUnlock()
 	state := h.current
+	state.inFlight.Add(1)
+	h.mu.RUnlock()
+	defer state.inFlight.Done()
 	w.Header().Set("X-Content-Type-Options", "nosniff")
 	w.Header().Set("Cache-Control", "no-cache")
 	if r.URL.Path == "/api/events" {

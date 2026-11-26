@@ -29,21 +29,20 @@ func staticAllowed(file string) bool {
 	return staticExtensions[strings.ToLower(path.Ext(file))] || path.Base(file) == "LICENSE"
 }
 
-func readTree(root string, allowed func(string) bool) (map[string][]byte, error) {
+func walkTree(root string, allowed func(string) bool, visit func(r *os.Root, file string) error) error {
 	info, err := os.Lstat(root)
 	if err != nil {
-		return nil, err
+		return err
 	}
 	if !info.IsDir() || info.Mode()&os.ModeSymlink != 0 {
-		return nil, fmt.Errorf("%s: expected ordinary directory", root)
+		return fmt.Errorf("%s: expected ordinary directory", root)
 	}
 	r, err := os.OpenRoot(root)
 	if err != nil {
-		return nil, err
+		return err
 	}
 	defer r.Close()
-	files := map[string][]byte{}
-	err = fs.WalkDir(r.FS(), ".", func(file string, d fs.DirEntry, err error) error {
+	return fs.WalkDir(r.FS(), ".", func(file string, d fs.DirEntry, err error) error {
 		if err != nil {
 			return err
 		}
@@ -60,6 +59,13 @@ func readTree(root string, allowed func(string) bool) (map[string][]byte, error)
 		if !info.Mode().IsRegular() || !allowed(file) {
 			return fmt.Errorf("%s: unsupported input type", file)
 		}
+		return visit(r, file)
+	})
+}
+
+func readTree(root string, allowed func(string) bool) (map[string][]byte, error) {
+	files := map[string][]byte{}
+	err := walkTree(root, allowed, func(r *os.Root, file string) error {
 		data, err := r.ReadFile(file)
 		if err != nil {
 			return err
@@ -68,6 +74,35 @@ func readTree(root string, allowed func(string) bool) (map[string][]byte, error)
 		return nil
 	})
 	return files, err
+}
+
+func listTree(root string, allowed func(string) bool) (map[string]bool, error) {
+	files := map[string]bool{}
+	err := walkTree(root, allowed, func(_ *os.Root, file string) error {
+		files[file] = true
+		return nil
+	})
+	return files, err
+}
+
+func hashTree(root string, allowed func(string) bool) (map[string][32]byte, error) {
+	hashes := map[string][32]byte{}
+	err := walkTree(root, allowed, func(r *os.Root, file string) error {
+		f, err := r.Open(file)
+		if err != nil {
+			return err
+		}
+		defer f.Close()
+		h := sha256.New()
+		if _, err := io.Copy(h, f); err != nil {
+			return err
+		}
+		var sum [32]byte
+		copy(sum[:], h.Sum(nil))
+		hashes[file] = sum
+		return nil
+	})
+	return hashes, err
 }
 
 func CopyAssets(source, public string, pages []*site.Page, media ...string) (map[string]string, error) {

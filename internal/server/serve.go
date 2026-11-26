@@ -11,6 +11,7 @@ import (
 	"path/filepath"
 	"reflect"
 	"runtime"
+	"sync"
 	"time"
 
 	"github.com/lsy223622/BloGo/internal/build"
@@ -19,6 +20,13 @@ import (
 	"github.com/lsy223622/BloGo/internal/filelock"
 	"github.com/lsy223622/BloGo/internal/stats"
 )
+
+type configStamp struct {
+	configMod, siteMod   time.Time
+	configSize, siteSize int64
+	siteExists           bool
+	dirty                bool
+}
 
 type service struct {
 	config, original     *config.Config
@@ -33,6 +41,8 @@ type service struct {
 	log                  io.Writer
 	lastError            string
 	nextScan, nextReport time.Time
+	cleanup              sync.WaitGroup
+	stamp                configStamp
 }
 
 func Serve(ctx context.Context, c *config.Config, log io.Writer) error {
@@ -145,10 +155,16 @@ func startRuntime(ctx context.Context, c *config.Config, preview bool, output, l
 		r.result, _ = build.ReadPublished(model.Paths.Current)
 	}
 	if r.result == nil {
+		if err = ctx.Err(); err != nil {
+			return nil, err
+		}
 		r.result, err = r.build(model)
 		if err != nil {
 			return nil, err
 		}
+	}
+	if err = ctx.Err(); err != nil {
+		return nil, err
 	}
 	if preview {
 		if err = r.writeCollectorManifest(r.result); err != nil {
@@ -172,16 +188,36 @@ func startRuntime(ctx context.Context, c *config.Config, preview bool, output, l
 	now := time.Now()
 	r.nextScan = now
 	r.nextReport = now.Add(time.Duration(model.Stats.ReportInterval))
+	r.stamp = readConfigStamp(r.original)
 	return r, nil
 }
 
 func (r *service) close() {
+	r.cleanup.Wait()
 	if r.store != nil {
 		r.store.Close()
 	}
 	if r.lock != nil {
 		r.lock.Close()
 	}
+}
+
+func readConfigStamp(c *config.Config) configStamp {
+	var s configStamp
+	if info, err := os.Stat(c.FilePath()); err == nil {
+		s.configMod = info.ModTime()
+		s.configSize = info.Size()
+	} else {
+		s.dirty = true
+	}
+	if info, err := os.Stat(c.Paths.Taxonomies); err == nil {
+		s.siteExists = true
+		s.siteMod = info.ModTime()
+		s.siteSize = info.Size()
+	} else if !os.IsNotExist(err) {
+		s.dirty = true
+	}
+	return s
 }
 
 func (r *service) build(c *config.Config) (*build.Result, error) {
@@ -311,38 +347,45 @@ func (r *service) diagnostic(err error) {
 
 func (r *service) step(ctx context.Context, now time.Time) {
 	// Configuration is checked independently so shortening a long scan interval takes effect promptly.
-	loaded, err := config.Load(r.original.FilePath())
-	if err != nil {
-		r.diagnostic(err)
-	} else if restartRequired(r.original, loaded) {
-		r.diagnostic(fmt.Errorf("runtime paths, listener, base_url or timezone changed; restart required"))
-	} else {
-		next := runtimeConfig(loaded, r.preview, r.listen)
-		next.Stats.ManifestPath = r.config.Stats.ManifestPath
-		if !reflect.DeepEqual(r.config.Stats, next.Stats) || !reflect.DeepEqual(r.config.Server.TrustedProxies, next.Server.TrustedProxies) {
-			previous, collector := r.config, r.collector
-			r.config = next
-			err = r.configureCollector(ctx)
-			if err == nil {
-				err = r.handler.Reconfigure(r.config, r.result, r.collector)
-			}
-			if err != nil {
-				r.config, r.collector = previous, collector
-				r.diagnostic(err)
-				return
+	currentStamp := readConfigStamp(r.original)
+	if r.stamp.dirty || currentStamp != r.stamp {
+		loaded, err := config.Load(r.original.FilePath())
+		if err != nil {
+			r.stamp.dirty = true
+			r.diagnostic(err)
+		} else if restartRequired(r.original, loaded) {
+			r.stamp = currentStamp
+			r.diagnostic(fmt.Errorf("runtime paths, listener, base_url or timezone changed; restart required"))
+		} else {
+			next := runtimeConfig(loaded, r.preview, r.listen)
+			next.Stats.ManifestPath = r.config.Stats.ManifestPath
+			if !reflect.DeepEqual(r.config.Stats, next.Stats) || !reflect.DeepEqual(r.config.Server.TrustedProxies, next.Server.TrustedProxies) {
+				previous, collector := r.config, r.collector
+				r.config = next
+				err = r.configureCollector(ctx)
+				if err == nil {
+					err = r.handler.Reconfigure(r.config, r.result, r.collector)
+				}
+				if err != nil {
+					r.config, r.collector = previous, collector
+					r.stamp.dirty = true
+					r.diagnostic(err)
+					return
+				} else {
+					r.nextReport = now
+				}
 			} else {
+				r.config = next
+			}
+			if loaded.Build.ScanInterval != r.original.Build.ScanInterval {
+				r.nextScan = now
+			}
+			if loaded.Stats.ReportInterval != r.original.Stats.ReportInterval {
 				r.nextReport = now
 			}
-		} else {
-			r.config = next
+			r.original = loaded
+			r.stamp = currentStamp
 		}
-		if loaded.Build.ScanInterval != r.original.Build.ScanInterval {
-			r.nextScan = now
-		}
-		if loaded.Stats.ReportInterval != r.original.Stats.ReportInterval {
-			r.nextReport = now
-		}
-		r.original = loaded
 	}
 	if !now.Before(r.nextScan) {
 		r.nextScan = now.Add(time.Duration(r.config.Build.ScanInterval))
@@ -366,8 +409,9 @@ func (r *service) step(ctx context.Context, now time.Time) {
 				if e == nil {
 					e = r.configureCollector(ctx)
 				}
+				var prevSnapshot *httpSnapshot
 				if e == nil {
-					e = r.handler.Reconfigure(r.config, updated, r.collector)
+					prevSnapshot, e = r.handler.reconfigure(r.config, updated, r.collector)
 				}
 				if e != nil {
 					r.config, r.collector = previous, collector
@@ -377,15 +421,27 @@ func (r *service) step(ctx context.Context, now time.Time) {
 					r.lastError = ""
 					r.nextReport = now
 					fmt.Fprintf(r.log, "Published %s\n", updated.Manifest.BuildID)
-					if r.preview {
-						if old.Output != updated.Output {
-							if e = os.RemoveAll(old.Output); e != nil {
-								r.diagnostic(e)
-							}
+					cfgCopy := *r.config
+					isPreview := r.preview
+					oldOut := old.Output
+					newOut := updated.Output
+					logOut := r.log
+					r.cleanup.Add(1)
+					go func() {
+						defer r.cleanup.Done()
+						if prevSnapshot != nil {
+							prevSnapshot.inFlight.Wait()
 						}
-					} else {
-						r.diagnostic(build.PruneReleases(r.config, updated.Output))
-					}
+						if isPreview {
+							if oldOut != newOut {
+								if err := os.RemoveAll(oldOut); err != nil {
+									fmt.Fprintf(logOut, "blogo: %v\n", err)
+								}
+							}
+						} else if err := build.PruneReleases(&cfgCopy, newOut); err != nil {
+							fmt.Fprintf(logOut, "blogo: %v\n", err)
+						}
+					}()
 				}
 			}
 		}

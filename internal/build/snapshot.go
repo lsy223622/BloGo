@@ -3,9 +3,11 @@ package build
 import (
 	"crypto/sha256"
 	"fmt"
+	"io"
 	"os"
 	"path"
 	"path/filepath"
+	"sort"
 	"strconv"
 	"strings"
 	"sync"
@@ -27,87 +29,135 @@ var executableDigest = sync.OnceValues(func() (string, error) {
 	if err != nil {
 		return "", err
 	}
-	data, err := os.ReadFile(file)
+	f, err := os.Open(file)
 	if err != nil {
 		return "", err
 	}
-	sum := sha256.Sum256(data)
-	return fmt.Sprintf("%x", sum), nil
+	defer f.Close()
+	h := sha256.New()
+	if _, err := io.Copy(h, f); err != nil {
+		return "", err
+	}
+	return fmt.Sprintf("%x", h.Sum(nil)), nil
 })
 
-func Scan(c *config.Config, preview bool) (string, error) {
-	files, err := collectInputs(c)
-	if err != nil {
-		return "", err
-	}
-	return inputFingerprint(files, preview)
+type inputGroup struct {
+	label, root string
+	allowed     func(string) bool
 }
 
-func collectInputs(c *config.Config) (map[string][]byte, error) {
-	files := map[string][]byte{}
-	for _, group := range []struct {
-		label, root string
-		allowed     func(string) bool
-	}{
+func inputGroups(c *config.Config) []inputGroup {
+	return []inputGroup{
 		{"content", c.Paths.Source, func(file string) bool {
 			return file == "site.yaml" || (strings.HasPrefix(file, "assets/") && staticAllowed(file)) || (strings.HasPrefix(file, "posts/") && path.Ext(file) == ".md") || (strings.HasPrefix(file, "pages/") && (path.Ext(file) == ".md" || path.Ext(file) == ".html"))
 		}},
 		{"templates", c.Paths.Templates, func(file string) bool { return path.Ext(file) == ".html" || path.Ext(file) == ".tmpl" }},
 		{"static", c.Paths.Static, staticAllowed},
-	} {
-		tree, err := readTree(group.root, group.allowed)
+	}
+}
+
+func Scan(c *config.Config, preview bool) (string, error) {
+	hashes, err := collectInputHashes(c)
+	if err != nil {
+		return "", err
+	}
+	return fingerprintFromHashes(hashes, preview)
+}
+
+func hashConfigFile(file string, expected [32]byte) ([32]byte, error) {
+	info, err := os.Lstat(file)
+	if err != nil {
+		return [32]byte{}, err
+	}
+	if !info.Mode().IsRegular() {
+		return [32]byte{}, fmt.Errorf("%s: expected ordinary input file", file)
+	}
+	root, err := os.OpenRoot(filepath.Dir(file))
+	if err != nil {
+		return [32]byte{}, err
+	}
+	defer root.Close()
+	f, err := root.Open(filepath.Base(file))
+	if err != nil {
+		return [32]byte{}, err
+	}
+	defer f.Close()
+	h := sha256.New()
+	if _, err := io.Copy(h, f); err != nil {
+		return [32]byte{}, err
+	}
+	var sum [32]byte
+	copy(sum[:], h.Sum(nil))
+	if sum != expected {
+		return [32]byte{}, fmt.Errorf("configuration changed since load; reload before scanning")
+	}
+	return sum, nil
+}
+
+func collectInputHashes(c *config.Config) (map[string][32]byte, error) {
+	hashes := map[string][32]byte{}
+	for _, group := range inputGroups(c) {
+		tree, err := hashTree(group.root, group.allowed)
 		if err != nil {
 			return nil, fmt.Errorf("%s: %w", group.label, err)
 		}
-		for name, data := range tree {
-			files[group.label+"/"+name] = data
+		for name, sum := range tree {
+			hashes[group.label+"/"+name] = sum
 		}
 	}
-	for _, entry := range []struct{ label, file string }{{"config.yaml", c.FilePath()}} {
-		info, err := os.Lstat(entry.file)
-		if err != nil {
-			return nil, err
-		}
-		if !info.Mode().IsRegular() {
-			return nil, fmt.Errorf("%s: expected ordinary input file", entry.file)
-		}
-		root, err := os.OpenRoot(filepath.Dir(entry.file))
-		if err != nil {
-			return nil, err
-		}
-		data, err := root.ReadFile(filepath.Base(entry.file))
-		root.Close()
-		if err != nil {
-			return nil, err
-		}
-		files[entry.label] = data
-		if entry.label == "config.yaml" && sha256.Sum256(data) != c.FileDigest() {
-			return nil, fmt.Errorf("configuration changed since load; reload before scanning")
-		}
+	sum, err := hashConfigFile(c.FilePath(), c.FileDigest())
+	if err != nil {
+		return nil, err
 	}
-	return files, nil
+	hashes["config.yaml"] = sum
+	return hashes, nil
 }
 
-func inputFingerprint(files map[string][]byte, preview bool) (string, error) {
+func fingerprintFromHashes(hashes map[string][32]byte, preview bool) (string, error) {
 	version, err := executableDigest()
 	if err != nil {
 		return "", err
 	}
+	keys := make([]string, 0, len(hashes))
+	for k := range hashes {
+		keys = append(keys, k)
+	}
+	sort.Strings(keys)
 	h := sha256.New()
 	fmt.Fprintf(h, "builder\x00%s\x00preview\x00%s\x00", version, strconv.FormatBool(preview))
-	for _, name := range fileKeys(files) {
-		sum := sha256.Sum256(files[name])
-		fmt.Fprintf(h, "%s\x00%x\x00", name, sum)
+	for _, name := range keys {
+		fmt.Fprintf(h, "%s\x00%x\x00", name, hashes[name])
 	}
 	return fmt.Sprintf("%x", h.Sum(nil)), nil
 }
 
+func copyStreamFile(srcRoot *os.Root, srcName, dstRoot, dstRel string) error {
+	src, err := srcRoot.Open(srcName)
+	if err != nil {
+		return err
+	}
+	defer src.Close()
+	dst := filepath.Join(dstRoot, filepath.FromSlash(dstRel))
+	if err := os.MkdirAll(filepath.Dir(dst), 0755); err != nil {
+		return err
+	}
+	out, err := os.OpenFile(dst, os.O_CREATE|os.O_WRONLY|os.O_TRUNC, 0644)
+	if err != nil {
+		return err
+	}
+	if _, err := io.Copy(out, src); err != nil {
+		out.Close()
+		return err
+	}
+	return out.Close()
+}
+
 func CreateSnapshot(c *config.Config, parent, expected string, preview bool) (*Snapshot, error) {
-	files, err := collectInputs(c)
+	hashes, err := collectInputHashes(c)
 	if err != nil {
 		return nil, err
 	}
-	actual, err := inputFingerprint(files, preview)
+	actual, err := fingerprintFromHashes(hashes, preview)
 	if err != nil {
 		return nil, err
 	}
@@ -132,16 +182,27 @@ func CreateSnapshot(c *config.Config, parent, expected string, preview bool) (*S
 			return nil, err
 		}
 	}
-	for _, file := range fileKeys(files) {
-		if err = writeFile(root, file, files[file]); err != nil {
-			return nil, err
+	for _, group := range inputGroups(c) {
+		if err := walkTree(group.root, group.allowed, func(r *os.Root, file string) error {
+			return copyStreamFile(r, file, root, group.label+"/"+file)
+		}); err != nil {
+			return nil, fmt.Errorf("%s: %w", group.label, err)
 		}
 	}
-	copyFiles, err := readTree(root, func(string) bool { return true })
+	cfgRoot, err := os.OpenRoot(filepath.Dir(c.FilePath()))
 	if err != nil {
 		return nil, err
 	}
-	copied, err := inputFingerprint(copyFiles, preview)
+	err = copyStreamFile(cfgRoot, filepath.Base(c.FilePath()), root, "config.yaml")
+	cfgRoot.Close()
+	if err != nil {
+		return nil, err
+	}
+	copyHashes, err := hashTree(root, func(string) bool { return true })
+	if err != nil {
+		return nil, err
+	}
+	copied, err := fingerprintFromHashes(copyHashes, preview)
 	if err != nil {
 		return nil, err
 	}

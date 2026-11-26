@@ -116,7 +116,7 @@ func VerifyRelease(root string) (*site.Manifest, error) {
 	if strings.TrimSpace(string(fingerprint)) != m.Fingerprint {
 		return nil, fmt.Errorf("release fingerprint mismatch")
 	}
-	files, err := readTree(filepath.Join(root, "public"), func(file string) bool { return path.Ext(file) == ".html" || staticAllowed(file) })
+	files, err := listTree(filepath.Join(root, "public"), func(file string) bool { return path.Ext(file) == ".html" || staticAllowed(file) })
 	if err != nil {
 		return nil, err
 	}
