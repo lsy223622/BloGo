@@ -3,6 +3,7 @@ package server
 import (
 	"net/http/httptest"
 	"net/netip"
+	"strings"
 	"testing"
 )
 
@@ -21,6 +22,8 @@ func TestClientIPTrustedChain(t *testing.T) {
 		{"127.0.0.1:12", []string{"198.51.100.1, invalid"}, "127.0.0.1"},
 		{"127.0.0.1:12", []string{""}, "127.0.0.1"},
 		{"127.0.0.1:12", nil, "127.0.0.1"},
+		{"127.0.0.1:12", []string{strings.Repeat("198.51.100.9, ", 70) + "198.51.100.7, 10.0.0.2"}, "198.51.100.7"},
+		{"127.0.0.1:12", []string{"198.51.100.7, " + strings.Repeat("10.0.0.2, ", 65) + "10.0.0.3"}, "127.0.0.1"},
 	} {
 		r := httptest.NewRequest("GET", "/", nil)
 		r.RemoteAddr = test.remote

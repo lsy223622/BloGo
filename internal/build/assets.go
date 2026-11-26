@@ -189,6 +189,9 @@ func checkCSSReferences(file string, data []byte, files map[string][]byte) error
 		}
 		value := strings.TrimSpace(string(raw))
 		open := strings.IndexByte(value, '(')
+		if open < 0 || !strings.HasSuffix(value, ")") {
+			return fmt.Errorf("%s: malformed resource URL", file)
+		}
 		value = strings.TrimSpace(value[open+1 : len(value)-1])
 		value = strings.Trim(value, "\"'")
 		if err := checkLocalResource(file, value, files); err != nil {

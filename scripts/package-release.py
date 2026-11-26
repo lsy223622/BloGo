@@ -10,13 +10,30 @@ import tarfile
 import zipfile
 
 FILES = ("config.yaml", "README.md", "LICENSE")
-DIRECTORIES = ("content", "templates", "static", "docs", "deploy")
+USER_DOCS = (
+    "docs/build.md",
+    "docs/configuration.md",
+    "docs/content-example.md",
+    "docs/content-output.md",
+    "docs/deployment.md",
+    "docs/local-preview-import.md",
+    "docs/markdown-support.md",
+    "docs/security-validation.md",
+    "docs/statistics.md",
+    "docs/theme.md",
+)
+DIRECTORIES = ("content", "templates", "static", "deploy")
 TARGETS = ("linux-amd64", "linux-arm64", "windows-amd64")
 
 
 def runtime_files(root):
-    for name in FILES:
-        yield root / name, name
+    for name in (*FILES, *USER_DOCS):
+        file = root / name
+        if file.is_symlink():
+            raise ValueError(f"runtime symlink: {file}")
+        if not file.is_file():
+            raise FileNotFoundError(f"missing runtime file: {file}")
+        yield file, name
     for directory in DIRECTORIES:
         for file in sorted((root / directory).rglob("*")):
             if file.is_symlink():
@@ -35,6 +52,8 @@ def collect_licenses(root, output):
         if dependency and not dependency.get("Main"):
             modules[dependency["Path"]] = dependency
         raw = raw[end:]
+    if output.exists():
+        shutil.rmtree(output)
     output.mkdir(parents=True, exist_ok=True)
     records = []
     for module in sorted(modules.values(), key=lambda item: item["Path"]):

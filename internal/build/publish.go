@@ -94,6 +94,7 @@ func publishLocked(c *config.Config, fingerprint string, active ...string) (*Res
 		return nil, err
 	}
 	if err = atomicCurrent(c.Paths.Current, release, manifest.BuildID); err != nil {
+		_ = os.RemoveAll(release)
 		return nil, err
 	}
 	result.Output = release
@@ -135,6 +136,20 @@ func VerifyRelease(root string) (*site.Manifest, error) {
 	return m, nil
 }
 
+func evalOrClean(p string) string {
+	if resolved, err := filepath.EvalSymlinks(p); err == nil {
+		return filepath.Clean(resolved)
+	}
+	return filepath.Clean(p)
+}
+
+func sameRelease(path, buildID, target string) bool {
+	if target == "" {
+		return false
+	}
+	return evalOrClean(path) == evalOrClean(target) || filepath.Base(target) == buildID
+}
+
 func pruneReleases(root, current string, keep int, active ...string) error {
 	type release struct {
 		path     string
@@ -151,11 +166,8 @@ func pruneReleases(root, current string, keep int, active ...string) error {
 		}
 		dir := filepath.Join(root, entry.Name())
 		m, err := VerifyRelease(dir)
-		if err != nil {
-			return err
-		}
-		if m.BuildID != entry.Name() {
-			return fmt.Errorf("release directory/identity mismatch")
+		if err != nil || m.BuildID != entry.Name() {
+			continue
 		}
 		releases = append(releases, release{dir, m})
 	}
@@ -166,12 +178,16 @@ func pruneReleases(root, current string, keep int, active ...string) error {
 		}
 		return a.GeneratedAt.After(b.GeneratedAt)
 	})
+	activeTarget := ""
+	if len(active) > 0 {
+		activeTarget = active[0]
+	}
 	retained := 1
 	for _, r := range releases {
-		if r.path == current {
+		if sameRelease(r.path, r.manifest.BuildID, current) {
 			continue
 		}
-		if len(active) > 0 && r.path == active[0] {
+		if sameRelease(r.path, r.manifest.BuildID, activeTarget) {
 			retained++
 			continue
 		}

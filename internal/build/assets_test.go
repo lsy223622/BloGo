@@ -70,3 +70,13 @@ func TestMissingCSSResourceFails(t *testing.T) {
 		t.Fatal("missing stylesheet resource accepted")
 	}
 }
+
+func TestTruncatedCSSResourceURLReturnsErrorWithoutPanic(t *testing.T) {
+	for _, css := range []string{`body{background:url(`, `body{background:url(foo.png`} {
+		source := t.TempDir()
+		put(t, source, "assets/theme.css", css)
+		if _, err := CopyAssets(source, t.TempDir(), nil); err == nil {
+			t.Fatalf("truncated CSS URL %q accepted", css)
+		}
+	}
+}
