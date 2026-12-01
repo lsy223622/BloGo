@@ -121,11 +121,7 @@ func RedirectRules(pages []*Page) (map[string]string, error) {
 	return redirects, nil
 }
 
-func Redirects(pages []*Page) ([]byte, error) {
-	redirects, err := RedirectRules(pages)
-	if err != nil {
-		return nil, err
-	}
+func FormatRedirects(redirects map[string]string) []byte {
 	var b strings.Builder
 	for _, from := range keys(redirects) {
 		if strings.Contains(from, "*") {
@@ -136,7 +132,15 @@ func Redirects(pages []*Page) ([]byte, error) {
 		b.WriteString(strconv.Quote(redirects[from]))
 		b.WriteString(";\n")
 	}
-	return []byte(b.String()), nil
+	return []byte(b.String())
+}
+
+func Redirects(pages []*Page) ([]byte, error) {
+	redirects, err := RedirectRules(pages)
+	if err != nil {
+		return nil, err
+	}
+	return FormatRedirects(redirects), nil
 }
 
 func Robots(baseURL string) []byte {

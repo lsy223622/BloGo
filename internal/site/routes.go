@@ -47,14 +47,26 @@ func ValidateRoutes(items []*content.ContentItem, staticFiles []string) error {
 	ids := map[string]string{}
 	routes := map[string]string{}
 	files := map[string]string{}
+	dirs := map[string]string{}
 	patterns := map[string]string{}
 	addFile := func(file, owner string) error {
-		for other, previous := range files {
-			if file == other || strings.HasPrefix(file, other+"/") || strings.HasPrefix(other, file+"/") {
-				return fmt.Errorf("%s: output %q conflicts with %s (%s)", owner, file, previous, other)
+		if previous, ok := files[file]; ok {
+			return fmt.Errorf("%s: output %q conflicts with %s (%s)", owner, file, previous, file)
+		}
+		if previous, ok := dirs[file]; ok {
+			return fmt.Errorf("%s: output %q conflicts with %s", owner, file, previous)
+		}
+		for ancestor := path.Dir(file); ancestor != "." && ancestor != "/"; ancestor = path.Dir(ancestor) {
+			if previous, ok := files[ancestor]; ok {
+				return fmt.Errorf("%s: output %q conflicts with %s (%s)", owner, file, previous, ancestor)
 			}
 		}
 		files[file] = owner
+		for ancestor := path.Dir(file); ancestor != "." && ancestor != "/"; ancestor = path.Dir(ancestor) {
+			if _, ok := dirs[ancestor]; !ok {
+				dirs[ancestor] = owner + " (" + file + ")"
+			}
+		}
 		return nil
 	}
 	for _, file := range []string{"index.html", "tags/index.html", "archives/index.html", "updates/index.html", "404/index.html", "rss.xml", "feed/rss/index.xml", "feed/atom/index.xml", "sitemap.xml", "robots.txt"} {

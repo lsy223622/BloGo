@@ -20,14 +20,23 @@ import (
 	"golang.org/x/net/html"
 )
 
+var standaloneTrackingTemplate = template.Must(template.New("tracking").Parse(`<script src="{{.Src}}" data-page-id="{{.ID}}" data-site-timezone="{{.Timezone}}" defer></script>`))
+
 type Renderer struct {
-	config    *config.Config
-	templates *template.Template
-	prepared  map[string]markdown.Result
-	pages     []*site.Page
-	tax       *content.Taxonomies
-	assets    map[string]string
+	config     *config.Config
+	templates  *template.Template
+	prepared   map[string]markdown.Result
+	pages      []*site.Page
+	tax        *content.Taxonomies
+	assets     map[string]string
+	aboutPage  *site.Page
+	linksPage  *site.Page
+	categories []site.Term
+	tags       []site.Term
+	recent     []*content.ContentItem
 }
+
+func (r *Renderer) Prepared() map[string]markdown.Result { return r.prepared }
 type view struct {
 	Site                                  config.Site
 	Extra                                 map[string]any
@@ -62,6 +71,20 @@ func New(c *config.Config, pages []*site.Page, tax *content.Taxonomies, assets m
 			}
 		}
 		r.prepared[item.ID] = result
+	}
+	for _, page := range pages {
+		switch {
+		case page.ID == "page:about":
+			r.aboutPage = page
+		case page.ID == "page:links":
+			r.linksPage = page
+		case page.Kind == "category":
+			r.categories = append(r.categories, site.Term{ID: strings.TrimPrefix(page.ID, "category:"), Name: page.Title, URL: page.URL})
+		case page.ID == "tags":
+			r.tags = page.Terms
+		case page.ID == "updates":
+			r.recent = page.Items[:min(5, len(page.Items))]
+		}
 	}
 	funcs := template.FuncMap{
 		"obfuscateEmail": func(address string) string {
@@ -146,8 +169,7 @@ func (r *Renderer) Render(p *site.Page) ([]byte, error) {
 		script := ""
 		if r.config.Stats.Enabled && p.StatsEnabled && p.Visibility != content.Draft && r.assets["stats.js"] != "" {
 			var b bytes.Buffer
-			t := template.Must(template.New("tracking").Parse(`<script src="{{.Src}}" data-page-id="{{.ID}}" data-site-timezone="{{.Timezone}}" defer></script>`))
-			if err := t.Execute(&b, struct{ Src, ID, Timezone string }{r.assets["stats.js"], p.ID, r.config.Site.Timezone}); err != nil {
+			if err := standaloneTrackingTemplate.Execute(&b, struct{ Src, ID, Timezone string }{r.assets["stats.js"], p.ID, r.config.Site.Timezone}); err != nil {
 				return nil, err
 			}
 			script = b.String()
@@ -170,23 +192,15 @@ func (r *Renderer) Render(p *site.Page) ([]byte, error) {
 	if err := r.metadata(&v); err != nil {
 		return nil, err
 	}
-	for _, page := range r.pages {
-		if page.ID == "page:about" && page.Visibility == content.Public {
-			v.AboutURL = page.URL
-		}
-		if page.ID == "page:links" && page.Visibility == content.Public {
-			v.LinksURL = page.URL
-		}
-		if page.Kind == "category" {
-			v.Categories = append(v.Categories, site.Term{ID: strings.TrimPrefix(page.ID, "category:"), Name: page.Title, URL: page.URL})
-		}
-		if page.ID == "tags" {
-			v.Tags = page.Terms
-		}
-		if page.ID == "updates" {
-			v.Recent = page.Items[:min(5, len(page.Items))]
-		}
+	if r.aboutPage != nil && r.aboutPage.Visibility == content.Public {
+		v.AboutURL = r.aboutPage.URL
 	}
+	if r.linksPage != nil && r.linksPage.Visibility == content.Public {
+		v.LinksURL = r.linksPage.URL
+	}
+	v.Categories = r.categories
+	v.Tags = r.tags
+	v.Recent = r.recent
 	var b bytes.Buffer
 	if err := r.templates.ExecuteTemplate(&b, "page", v); err != nil {
 		return nil, err

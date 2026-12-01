@@ -114,6 +114,10 @@ func Feed(index *SiteIndex, baseURL, title string, maxSummary int) ([]byte, erro
 }
 
 func Feeds(index *SiteIndex, baseURL, title string, maxSummary int) (FeedSet, error) {
+	return FeedsWithPrepared(index, baseURL, title, maxSummary, nil)
+}
+
+func FeedsWithPrepared(index *SiteIndex, baseURL, title string, maxSummary int, prepared map[string]markdown.Result) (FeedSet, error) {
 	now := time.Now()
 	baseURL = strings.TrimRight(baseURL, "/")
 	entries := []feedEntry{}
@@ -129,9 +133,13 @@ func Feeds(index *SiteIndex, baseURL, title string, maxSummary int) (FeedSet, er
 		}
 		body, summary := item.Body, item.Meta.Summary
 		if item.Format == content.Markdown {
-			converted, err := markdown.Convert(item.Body, summary, maxSummary)
-			if err != nil {
-				return FeedSet{}, err
+			converted, ok := prepared[item.ID]
+			if !ok {
+				var err error
+				converted, err = markdown.Convert(item.Body, summary, maxSummary)
+				if err != nil {
+					return FeedSet{}, err
+				}
 			}
 			body, summary = converted.HTML, converted.Summary
 		}

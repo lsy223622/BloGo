@@ -92,11 +92,11 @@ func (c *Config) validatePaths(command, output string) error {
 	}
 	active := map[string]bool{"config": true}
 	switch command {
-	case "build", "dev", "publish", "watch":
+	case "build", "dev", "publish", "serve", "watch":
 		for _, name := range []string{"source", "templates", "static", "taxonomies", "output"} {
 			active[name] = true
 		}
-		if command == "publish" || command == "watch" {
+		if command == "publish" || command == "serve" || command == "watch" {
 			for _, name := range []string{"staging", "releases", "current"} {
 				active[name] = true
 			}

@@ -215,7 +215,7 @@ func (c *Config) Validate(command, output string) error {
 		return fail("site.base_url", "required")
 	}
 	switch command {
-	case "build", "dev", "publish", "watch":
+	case "build", "dev", "publish", "serve", "watch":
 		if c.Paths.Data != "" {
 			data, err := resolved(c.Paths.Data)
 			if err != nil {
@@ -250,7 +250,7 @@ func (c *Config) Validate(command, output string) error {
 				return fail("output", "required")
 			}
 		}
-		if command == "publish" || command == "watch" {
+		if command == "publish" || command == "serve" || command == "watch" {
 			for _, v := range []struct{ name, path string }{{"releases", c.Paths.Releases}, {"staging", c.Paths.Staging}, {"current", c.Paths.Current}} {
 				if v.path == "" {
 					return fail("paths."+v.name, "required")
@@ -307,7 +307,7 @@ func (c *Config) Validate(command, output string) error {
 	switch command {
 	case "build", "dev":
 		targets = append(targets, targetPath{output, true})
-	case "publish", "watch":
+	case "publish", "serve", "watch":
 		for _, p := range []string{c.Paths.Staging, c.Paths.Releases, filepath.Dir(c.Paths.Current)} {
 			targets = append(targets, targetPath{p, true})
 		}

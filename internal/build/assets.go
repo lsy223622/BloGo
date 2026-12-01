@@ -115,11 +115,25 @@ func CopyAssets(source, public string, pages []*site.Page, media ...string) (map
 		if err != nil {
 			return nil, err
 		}
+		staticDirs := map[string]string{}
+		for existing := range files {
+			for ancestor := path.Dir(existing); ancestor != "." && ancestor != "/"; ancestor = path.Dir(ancestor) {
+				if _, ok := staticDirs[ancestor]; !ok {
+					staticDirs[ancestor] = existing
+				}
+			}
+		}
 		for name, data := range input {
 			target := "media/" + name
-			for existing := range files {
-				if existing == target || strings.HasPrefix(existing, target+"/") || strings.HasPrefix(target, existing+"/") {
-					return nil, fmt.Errorf("content asset %s conflicts with static %s", name, existing)
+			if _, ok := files[target]; ok {
+				return nil, fmt.Errorf("content asset %s conflicts with static %s", name, target)
+			}
+			if existing, ok := staticDirs[target]; ok {
+				return nil, fmt.Errorf("content asset %s conflicts with static %s", name, existing)
+			}
+			for ancestor := path.Dir(target); ancestor != "." && ancestor != "/"; ancestor = path.Dir(ancestor) {
+				if _, ok := files[ancestor]; ok {
+					return nil, fmt.Errorf("content asset %s conflicts with static %s", name, ancestor)
 				}
 			}
 			files[target] = data
@@ -175,10 +189,26 @@ func CopyAssets(source, public string, pages []*site.Page, media ...string) (map
 	if err = site.ValidateRoutes(items, names); err != nil {
 		return nil, err
 	}
+	pageFiles := map[string]*site.Page{}
+	pageDirs := map[string]*site.Page{}
 	for _, p := range pages {
 		pageFile := content.OutputPath(p.URL)
-		for _, file := range names {
-			if file == pageFile || strings.HasPrefix(file, pageFile+"/") || strings.HasPrefix(pageFile, file+"/") {
+		pageFiles[pageFile] = p
+		for ancestor := path.Dir(pageFile); ancestor != "." && ancestor != "/"; ancestor = path.Dir(ancestor) {
+			if _, ok := pageDirs[ancestor]; !ok {
+				pageDirs[ancestor] = p
+			}
+		}
+	}
+	for _, file := range names {
+		if p, ok := pageFiles[file]; ok {
+			return nil, fmt.Errorf("static %s conflicts with page %s", file, p.URL)
+		}
+		if p, ok := pageDirs[file]; ok {
+			return nil, fmt.Errorf("static %s conflicts with page %s", file, p.URL)
+		}
+		for ancestor := path.Dir(file); ancestor != "." && ancestor != "/"; ancestor = path.Dir(ancestor) {
+			if p, ok := pageFiles[ancestor]; ok {
 				return nil, fmt.Errorf("static %s conflicts with page %s", file, p.URL)
 			}
 		}

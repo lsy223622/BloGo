@@ -9,6 +9,11 @@ import (
 	"unsafe"
 )
 
+var (
+	kernel32           = syscall.NewLazyDLL("kernel32.dll")
+	getVolumePathNameW = kernel32.NewProc("GetVolumePathNameW")
+)
+
 func sameFilesystem(paths ...string) error {
 	var volume string
 	for i, p := range paths {
@@ -21,7 +26,7 @@ func sameFilesystem(paths ...string) error {
 			return err
 		}
 		buf := make([]uint16, 32768)
-		ret, _, callErr := syscall.NewLazyDLL("kernel32.dll").NewProc("GetVolumePathNameW").Call(uintptr(unsafe.Pointer(ptr)), uintptr(unsafe.Pointer(&buf[0])), uintptr(len(buf)))
+		ret, _, callErr := getVolumePathNameW.Call(uintptr(unsafe.Pointer(ptr)), uintptr(unsafe.Pointer(&buf[0])), uintptr(len(buf)))
 		if ret == 0 {
 			return fmt.Errorf("volume for %s: %w", p, callErr)
 		}

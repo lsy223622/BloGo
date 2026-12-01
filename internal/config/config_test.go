@@ -283,3 +283,13 @@ func TestApplyContentSettingsPreservesExtra(t *testing.T) {
 		t.Fatal("ApplyContentSettings mutated settings.Extra")
 	}
 }
+
+func TestValidateAcceptsServeCommand(t *testing.T) {
+	c, err := Load(fixture(t, ""))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := c.Validate("serve", ""); err != nil {
+		t.Fatalf("Validate(serve) failed: %v", err)
+	}
+}

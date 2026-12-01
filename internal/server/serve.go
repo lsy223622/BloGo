@@ -121,7 +121,7 @@ func runtimeConfig(c *config.Config, preview bool, listen string) *config.Config
 
 func startRuntime(ctx context.Context, c *config.Config, preview bool, output, listen string, log io.Writer) (_ *service, err error) {
 	model := runtimeConfig(c, preview, listen)
-	validate, validationOutput := "publish", ""
+	validate, validationOutput := "serve", ""
 	if preview {
 		validate = "dev"
 		validationOutput = filepath.Join(model.Paths.Data, "previews")

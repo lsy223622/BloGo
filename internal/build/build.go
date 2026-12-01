@@ -127,7 +127,7 @@ func buildSite(c *config.Config, output string, preview bool, fingerprint string
 	if err = manifest.Validate(preview); err != nil {
 		return nil, invalid(err)
 	}
-	feeds, err := site.Feeds(index, model.Site.BaseURL, model.Site.Title, model.Build.SummaryMaxChars)
+	feeds, err := site.FeedsWithPrepared(index, model.Site.BaseURL, model.Site.Title, model.Build.SummaryMaxChars, renderer.Prepared())
 	if err != nil {
 		return nil, invalid(err)
 	}
@@ -135,14 +135,11 @@ func buildSite(c *config.Config, output string, preview bool, fingerprint string
 	if err != nil {
 		return nil, invalid(err)
 	}
-	redirects, err := site.Redirects(pages)
-	if err != nil {
-		return nil, invalid(err)
-	}
 	rules, err := site.RedirectRules(pages)
 	if err != nil {
 		return nil, invalid(err)
 	}
+	redirects := site.FormatRedirects(rules)
 	rulesJSON, err := json.Marshal(rules)
 	if err != nil {
 		return nil, err

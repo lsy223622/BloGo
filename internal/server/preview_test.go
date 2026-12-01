@@ -1,4 +1,4 @@
-package preview
+package server
 
 import (
 	"context"
@@ -23,7 +23,7 @@ func TestPreviewCanonicalRoutesDraftsAndPrivateFiles(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	handler, err := NewHandler(result)
+	handler, err := NewPreviewHandler(result)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -85,7 +85,7 @@ func TestPreviewPreservesBodylessAuthorDocument(t *testing.T) {
 	if err := os.WriteFile(file, []byte(body), 0644); err != nil {
 		t.Fatal(err)
 	}
-	h, err := NewHandler(&build.Result{Output: root, Manifest: &site.Manifest{Pages: []site.PageRecord{{URL: "/custom/"}}}})
+	h, err := NewPreviewHandler(&build.Result{Output: root, Manifest: &site.Manifest{Pages: []site.PageRecord{{URL: "/custom/"}}}})
 	if err != nil {
 		t.Fatal(err)
 	}
